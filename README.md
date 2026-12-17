@@ -153,6 +153,20 @@ Contribution guidelines: [CONTRIBUTING.md](CONTRIBUTING.md) ·
 Security issues: [SECURITY.md](SECURITY.md) ·
 Changelog: [CHANGELOG.md](CHANGELOG.md)
 
+## SDKs
+
+```bash
+# Go
+go get github.com/stacklab-cs/payloadfox/packages/sdk-go
+# Node
+npm install payloadfox
+```
+
+Python (`pip`) and PHP (`composer`) SDKs live in
+[`packages/`](packages/) with the same API surface and ship to their
+registries shortly after this release — meanwhile `pip install` /
+`composer require` from the repo path works fine.
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE). SDKs are licensed the same way.
