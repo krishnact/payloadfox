@@ -34,6 +34,11 @@ these are especially welcome:
 - **Tunnel**: the agent CA, bootstrap tokens (single-use) and the
   service-alias allowlist are the security model — bypasses of any of the
   three are high severity.
+- **Payment webhooks**: the Stripe (`/v1/billing/webhook`) and Doku
+  (`/v1/billing/doku/webhook`) notification routes are public URLs by design —
+  providers cannot present a tenant credential. Authentication is the HMAC
+  signature header on every request; a delivery that fails signature or
+  timestamp-tolerance verification must never change subscription state.
 
 ## Hardening guidance for self-hosters
 

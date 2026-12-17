@@ -33,6 +33,14 @@ type Config struct {
 	// StripeWebhookSecret verifies /v1/billing/webhook signatures. Empty
 	// disables the endpoint (503) until the operator configures it.
 	StripeWebhookSecret string
+	// StripeSecretKey is the Stripe secret API key (sk_...) used to create
+	// Checkout Sessions. Empty disables POST /v1/billing/checkout (503).
+	StripeSecretKey string
+	// DokuMerchantCode + DokuSecretKey authenticate to the Doku Payment API
+	// (Indonesia): merchant code is the Basic-auth user, the secret keys both
+	// the API call and the webhook HMAC. Both empty disables /v1/billing/doku/*.
+	DokuMerchantCode string
+	DokuSecretKey    string
 	// CookieSecure sets the Secure flag on the dashboard session cookie.
 	// Disabled by default for local HTTP development.
 	CookieSecure bool
@@ -82,6 +90,14 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	stripeKey, err := secret("STRIPE_SECRET_KEY")
+	if err != nil {
+		return Config{}, err
+	}
+	dokuKey, err := secret("DOKU_SECRET_KEY")
+	if err != nil {
+		return Config{}, err
+	}
 	edition := strings.ToLower(getenv("EDITION", EditionOSS))
 	if edition != EditionOSS && edition != EditionCloud {
 		return Config{}, fmt.Errorf("EDITION must be %q or %q, got %q", EditionOSS, EditionCloud, edition)
@@ -96,6 +112,9 @@ func Load() (Config, error) {
 		TunnelPublicAddr:    getenv("TUNNEL_PUBLIC_ADDR", tunnelAddr),
 		TunnelCADir:         getenv("TUNNEL_CA_DIR", "./var/tunnel-ca"),
 		StripeWebhookSecret: webhookSecret,
+		StripeSecretKey:     stripeKey,
+		DokuMerchantCode:    getenv("DOKU_MERCHANT_CODE", ""),
+		DokuSecretKey:       dokuKey,
 		CookieSecure:        getenv("COOKIE_SECURE", "false") == "true",
 		AllowedOrigins:      strings.Split(getenv("ALLOWED_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"), ","),
 	}, nil
@@ -103,3 +122,16 @@ func Load() (Config, error) {
 
 // IsCloud reports whether plan/billing enforcement is active.
 func (c Config) IsCloud() bool { return c.Edition == EditionCloud }
+
+// StripeCheckoutEnabled reports whether the Stripe checkout provider is fully
+// configured (cloud edition + a secret API key). The dashboard shows a Stripe
+// button only when true; secrets are never exposed by these booleans.
+func (c Config) StripeCheckoutEnabled() bool {
+	return c.IsCloud() && c.StripeSecretKey != ""
+}
+
+// DokuCheckoutEnabled reports whether the Doku payment provider is fully
+// configured (cloud edition + merchant code + secret key).
+func (c Config) DokuCheckoutEnabled() bool {
+	return c.IsCloud() && c.DokuMerchantCode != "" && c.DokuSecretKey != ""
+}

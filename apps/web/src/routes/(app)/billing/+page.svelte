@@ -28,16 +28,58 @@
 		usage = (await run(() => billing.usage()))?.data ?? {};
 	}
 
-	async function subscribe(code) {
+	// switchPlan records intent immediately (free downgrades / manual fallback
+	// where no payment provider is configured for the plan).
+	async function switchPlan(code) {
 		busy = code;
 		await run(() => billing.subscribe(code), `switched to ${code}`);
 		busy = '';
 		await load();
 	}
 
+	// checkout sends the browser to the provider-hosted payment page. On return
+	// the signed webhook activates the plan; the row refreshes on next load.
+	async function checkout(provider, code) {
+		busy = provider + ':' + code;
+		error = '';
+		msg = '';
+		try {
+			const out = provider === 'doku' ? await billing.checkoutDoku(code) : await billing.checkoutStripe(code);
+			if (out?.url) {
+				window.location.href = out.url;
+				return;
+			}
+			error = 'no checkout url returned';
+		} catch (e) {
+			error = e.message;
+		}
+		busy = '';
+	}
+
+	// A paid plan is "checkout-able" on a rail only when both the deployment
+	// enables that provider and the plan carries a price on it.
+	function canStripe(p) {
+		return sub?.stripe_enabled && p.stripe_available;
+	}
+	function canDoku(p) {
+		return sub?.doku_enabled && p.doku_available;
+	}
+	function isPaid(p) {
+		return (p.price_cents ?? 0) > 0 || (p.price_idr ?? 0) > 0;
+	}
+
 	function money(cents) {
-		if (cents == null) return 'custom';
-		return cents === 0 ? 'free' : `$${(cents / 100).toFixed(0)}/mo`;
+		if (cents == null) return '';
+		return cents === 0 ? '' : `$${(cents / 100).toFixed(0)}/mo`;
+	}
+	function rupiah(r) {
+		if (r == null || r === 0) return '';
+		return `Rp ${r.toLocaleString('id-ID')}/mo`;
+	}
+	function priceLabel(p) {
+		const parts = [money(p.price_cents), rupiah(p.price_idr)].filter(Boolean);
+		const s = parts.join(' · ');
+		return s || 'free';
 	}
 
 	onMount(load);
@@ -49,7 +91,9 @@
 		Self-hosted edition: events are unlimited — no plan quotas apply. Usage is
 		tracked for capacity planning.
 	{:else}
-		Monthly event quota and plan. Switching takes effect immediately.
+		Monthly event quota and plan. Paid plans check out on the provider's
+		hosted page (Stripe or Doku) and activate once payment is confirmed;
+		free downgrades switch immediately.
 	{/if}
 </p>
 
@@ -86,15 +130,27 @@
 				{#each plans as p}
 					<tr class:row-active={sub?.plan_code === p.code}>
 						<td>{p.name}</td>
-						<td class="mono">{money(p.price_cents)}</td>
+						<td class="mono">{priceLabel(p)}</td>
 						<td>{p.quota_events_per_month ?? '∞'}</td>
 						<td>{p.quota_destinations ?? '∞'}</td>
 						<td>{p.quota_retention_days ?? '∞'} days</td>
 						<td>
 							{#if sub?.plan_code === p.code}
 								<span class="lamp green">current</span>
+							{:else if isPaid(p) && (canStripe(p) || canDoku(p))}
+								{#if canStripe(p)}
+									<button class="small" disabled={busy === 'stripe:' + p.code} on:click={() => checkout('stripe', p.code)}>
+										{busy === 'stripe:' + p.code ? 'Redirecting…' : 'Subscribe · Stripe $'}
+									</button>
+								{/if}
+								{#if canDoku(p)}
+									<button class="small" disabled={busy === 'doku:' + p.code} on:click={() => checkout('doku', p.code)}>
+										{busy === 'doku:' + p.code ? 'Redirecting…' : 'Subscribe · Doku Rp'}
+									</button>
+								{/if}
 							{:else}
-								<button class="small" disabled={busy === p.code} on:click={() => subscribe(p.code)}>
+								<!-- free plans (and cloud setups without provider keys) switch instantly -->
+								<button class="small" disabled={busy === p.code} on:click={() => switchPlan(p.code)}>
 									{busy === p.code ? 'Switching…' : 'Switch'}
 								</button>
 							{/if}

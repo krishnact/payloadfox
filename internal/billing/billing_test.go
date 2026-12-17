@@ -104,6 +104,45 @@ func TestReportUsage(t *testing.T) {
 	}
 }
 
+func TestCreateCheckoutSession(t *testing.T) {
+	var seen struct {
+		auth, path string
+		form       url.Values
+	}
+	srv := stub(t, 200, `{"id":"cs_1","url":"https://checkout.stripe.com/c/pay/cs_1"}`, &seen)
+	defer srv.Close()
+	id, u, err := testClient(srv).CreateCheckoutSession(context.Background(),
+		"cus_1", "price_9", "org-uuid", "starter",
+		"https://app.example.test/billing?checkout=success",
+		"https://app.example.test/billing?checkout=cancelled")
+	if err != nil || id != "cs_1" || u != "https://checkout.stripe.com/c/pay/cs_1" {
+		t.Fatalf("got %q %q %v", id, u, err)
+	}
+	if seen.path != "/v1/checkout/sessions" {
+		t.Errorf("bad path %q", seen.path)
+	}
+	if seen.form.Get("mode") != "subscription" || seen.form.Get("customer") != "cus_1" ||
+		seen.form.Get("line_items[0][price]") != "price_9" || seen.form.Get("line_items[0][quantity]") != "1" ||
+		seen.form.Get("metadata[org_id]") != "org-uuid" || seen.form.Get("metadata[plan_code]") != "starter" ||
+		seen.form.Get("subscription_data[metadata][org_id]") != "org-uuid" ||
+		seen.form.Get("success_url") != "https://app.example.test/billing?checkout=success" ||
+		seen.form.Get("cancel_url") != "https://app.example.test/billing?checkout=cancelled" {
+		t.Errorf("bad form %v", seen.form)
+	}
+}
+
+func TestCreateCheckoutSessionMissingURL(t *testing.T) {
+	var seen struct {
+		auth, path string
+		form       url.Values
+	}
+	srv := stub(t, 200, `{"id":"cs_1"}`, &seen)
+	defer srv.Close()
+	if _, _, err := testClient(srv).CreateCheckoutSession(context.Background(), "cus_1", "price_9", "o", "p", "s", "c"); err == nil {
+		t.Fatal("session without url must error")
+	}
+}
+
 func TestStripeErrorClassification(t *testing.T) {
 	var seen struct {
 		auth, path string
@@ -174,5 +213,42 @@ func TestParseSubscriptionEvent(t *testing.T) {
 	}
 	if _, _, err := ParseSubscriptionEvent([]byte(`{bad`)); err == nil {
 		t.Error("invalid JSON must error")
+	}
+}
+
+func TestParseCheckoutEvent(t *testing.T) {
+	// Pre-basil layout: top-level subscription string.
+	raw := []byte(`{"type":"checkout.session.completed","data":{"object":{` +
+		`"id":"cs_1","customer":"cus_1","subscription":"sub_1","payment_status":"paid",` +
+		`"metadata":{"org_id":"org-uuid","plan_code":"starter"}}}}`)
+	typ, ch, err := ParseSubscriptionEvent(raw)
+	if err != nil || typ != "checkout.session.completed" {
+		t.Fatalf("parse: %v", err)
+	}
+	if ch.SubscriptionID != "sub_1" || ch.CustomerID != "cus_1" || ch.Status != "active" {
+		t.Errorf("bad change %+v", ch)
+	}
+	if ch.OrgID != "org-uuid" || ch.PlanCode != "starter" {
+		t.Errorf("metadata not extracted: %+v", ch)
+	}
+	// Basil layout: subscription_details.
+	raw2 := []byte(`{"type":"checkout.session.completed","data":{"object":{` +
+		`"id":"cs_2","customer":"cus_1","payment_status":"unpaid",` +
+		`"subscription_details":{"subscription":"sub_2"}}}}`)
+	_, ch2, err := ParseSubscriptionEvent(raw2)
+	if err != nil || ch2.SubscriptionID != "sub_2" || ch2.Status != "trialing" {
+		t.Fatalf("basil layout: %+v %v", ch2, err)
+	}
+	// Basil layout: expanded subscriptions list (object form).
+	raw3 := []byte(`{"type":"checkout.session.completed","data":{"object":{` +
+		`"id":"cs_3","payment_status":"paid","subscriptions":[{"id":"sub_3"}]}}}`)
+	_, ch3, err := ParseSubscriptionEvent(raw3)
+	if err != nil || ch3.SubscriptionID != "sub_3" {
+		t.Fatalf("subscriptions list: %+v %v", ch3, err)
+	}
+	// No subscription anywhere → error (nothing to record).
+	raw4 := []byte(`{"type":"checkout.session.completed","data":{"object":{"id":"cs_4","payment_status":"paid"}}}`)
+	if _, _, err := ParseSubscriptionEvent(raw4); err == nil {
+		t.Error("session without subscription must error")
 	}
 }

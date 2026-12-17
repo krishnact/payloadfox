@@ -58,18 +58,27 @@ func VerifySignature(raw []byte, header, secret string, now time.Time, tolerance
 
 // SubscriptionChange is the normalized content of a subscription webhook the
 // API persists: which provider subscription changed, to what status, and the
-// new billing period bounds (unix seconds, 0 when absent).
+// new billing period bounds (unix seconds, 0 when absent). OrgID/PlanCode are
+// only populated for checkout sessions (and subscription events carrying the
+// metadata we attached at session creation); they let the API create the
+// billing_subscriptions row after a first successful checkout.
 type SubscriptionChange struct {
 	CustomerID     string
 	SubscriptionID string
 	Status         string
 	PeriodStart    int64
 	PeriodEnd      int64
+	OrgID          string
+	PlanCode       string
 }
 
 // ParseSubscriptionEvent extracts a SubscriptionChange from
-// customer.subscription.{created,updated,deleted}. Unknown event types and
-// malformed objects are errors; the caller decides whether to ack.
+// customer.subscription.{created,updated,deleted} and
+// checkout.session.completed. Checkout sessions are translated into the
+// subscription shape: customer/subscription ids come from the session object
+// (across current and pre-basil API layouts) and Status maps from
+// payment_status ("paid" → active, otherwise trialing). Unknown event types
+// and malformed objects are errors; the caller decides whether to ack.
 func ParseSubscriptionEvent(raw []byte) (string, SubscriptionChange, error) {
 	var env struct {
 		Type string `json:"type"`
@@ -96,15 +105,57 @@ func ParseSubscriptionEvent(raw []byte) (string, SubscriptionChange, error) {
 			}
 		}
 	}
+	if meta, ok := obj["metadata"].(map[string]any); ok {
+		ch.OrgID, _ = meta["org_id"].(string)
+		ch.PlanCode, _ = meta["plan_code"].(string)
+	}
 	switch env.Type {
 	case "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted":
 		if ch.SubscriptionID == "" {
 			return "", SubscriptionChange{}, fmt.Errorf("billing: object missing id")
 		}
 		return env.Type, ch, nil
+	case "checkout.session.completed":
+		// The object id is the session (cs_…); the subscription lives in the
+		// session payload and its layout depends on the API version.
+		ch.SubscriptionID = checkoutSubscriptionID(obj)
+		if ch.SubscriptionID == "" {
+			return "", SubscriptionChange{}, fmt.Errorf("billing: checkout session has no subscription")
+		}
+		if ps, _ := obj["payment_status"].(string); ps == "paid" {
+			ch.Status = "active"
+		} else {
+			ch.Status = "trialing"
+		}
+		return env.Type, ch, nil
 	default:
 		return "", SubscriptionChange{}, fmt.Errorf("billing: unhandled event %q", env.Type)
 	}
+}
+
+// checkoutSubscriptionID digs the subscription id out of a Checkout Session
+// object across Stripe API layouts: the pre-basil top-level `subscription`
+// string, then `subscription_details.subscription`, then the first entry of
+// the basil-era `subscriptions` list (id string or expanded object).
+func checkoutSubscriptionID(obj map[string]any) string {
+	if s, ok := obj["subscription"].(string); ok && s != "" {
+		return s
+	}
+	if d, ok := obj["subscription_details"].(map[string]any); ok {
+		if s, ok := d["subscription"].(string); ok && s != "" {
+			return s
+		}
+	}
+	if arr, ok := obj["subscriptions"].([]any); ok && len(arr) > 0 {
+		switch v := arr[0].(type) {
+		case string:
+			return v
+		case map[string]any:
+			s, _ := v["id"].(string)
+			return s
+		}
+	}
+	return ""
 }
 
 func toInt(v any) int64 {

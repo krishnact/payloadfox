@@ -34,7 +34,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("billing: stripe http %d: %s", e.Status, e.Message)
+	return fmt.Sprintf("billing: provider http %d: %s", e.Status, e.Message)
 }
 
 // Client is a minimal Stripe REST client (form-encoded, secret-key Basic
@@ -150,4 +150,37 @@ func (c *Client) ReportUsage(ctx context.Context, subscriptionItemID string, qua
 	form := url.Values{"quantity": {fmt.Sprintf("%d", quantity)}, "action": {"increment"}}
 	_, err := c.call(ctx, "POST", "/v1/subscription_items/"+subscriptionItemID+"/usage_records", form)
 	return err
+}
+
+// CreateCheckoutSession opens a hosted Checkout Session (subscription mode)
+// for one price. The customer pays on stripe.com; completion arrives via the
+// checkout.session.completed webhook, which is where our billing_subscriptions
+// row is written. orgID/planCode ride along as session metadata so the webhook
+// can attribute the payment without a pre-created row. Returns the session id
+// (cs_…) and the hosted url.
+func (c *Client) CreateCheckoutSession(ctx context.Context, customerID, priceID, orgID, planCode, successURL, cancelURL string) (sessionID, checkoutURL string, err error) {
+	form := url.Values{
+		"mode":                    {"subscription"},
+		"customer":                {customerID},
+		"line_items[0][price]":    {priceID},
+		"line_items[0][quantity]": {"1"},
+		"success_url":             {successURL},
+		"cancel_url":              {cancelURL},
+		"client_reference_id":     {orgID},
+		"metadata[org_id]":        {orgID},
+		"metadata[plan_code]":     {planCode},
+		// Copy our ids onto the subscription too, so later
+		// customer.subscription.* events stay attributable on their own.
+		"subscription_data[metadata][org_id]":    {orgID},
+		"subscription_data[metadata][plan_code]": {planCode},
+	}
+	out, err := c.call(ctx, "POST", "/v1/checkout/sessions", form)
+	if err != nil {
+		return "", "", err
+	}
+	id, u := str(out, "id"), str(out, "url")
+	if id == "" || u == "" {
+		return "", "", &Error{Status: 200, Message: "checkout session response missing id/url"}
+	}
+	return id, u, nil
 }

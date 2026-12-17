@@ -133,6 +133,11 @@ export const billing = {
 	subscription: () => api('/v1/billing/subscription'),
 	subscribe: (planCode) =>
 		api('/v1/billing/subscription', { method: 'POST', body: { plan_code: planCode } }),
+	// Hosted provider checkouts: resolve to { url } and navigate the browser.
+	checkoutStripe: (planCode) =>
+		api('/v1/billing/checkout', { method: 'POST', body: { plan_code: planCode } }),
+	checkoutDoku: (planCode) =>
+		api('/v1/billing/doku/checkout', { method: 'POST', body: { plan_code: planCode } }),
 	usage: () => api('/v1/usage')
 };
 
