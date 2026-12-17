@@ -96,8 +96,15 @@ Key decisions:
 
 ## 6. Routing & delivery
 
-- MVP model: fan-out + conditional + filter, parallel mode by default; all matching routes
-  are processed with dedupe. Operators: equals, not-equals, gt, lt, contains,
+- MVP model: fan-out + conditional + filter; all matching routes are processed
+  with dedupe. Fan-out modes (`routes.destination_mode`): `parallel` (default)
+  and `sequential` are executed — sequential creates all deliveries but
+  ClaimDue releases them one at a time in `route_destinations.execution_order`
+  once earlier siblings succeeded, and a permanent failure (dead_letter)
+  cancels the not-yet-run tail (`cancelled`). `load_balanced` is reserved by
+  the schema but unimplemented: the API rejects it at create/patch, and legacy
+  rows surface as visible dead_letter deliveries instead of being skipped.
+  Operators: equals, not-equals, gt, lt, contains,
   startsWith, endsWith, exists, in, regex, AND/OR/NOT via JSONPath/expression.
 - At-least-once delivery: `stable event_id + delivery_id + idempotency_key`.
   HTTP classification: 2xx success; 3xx failure by default (except with an explicit and
@@ -107,7 +114,9 @@ Key decisions:
   configurable duration. Retry state persists in `deliveries.next_attempt_at`.
 - DLQ: retries exhausted → DLQ status, payload remains accessible per retention, manual
   replay per delivery / batch / time range / filter; original payload by default.
-- One failing destination does not block the others (independent deliveries).
+- Parallel mode: one failing destination does not block the others (independent deliveries).
+  Sequential mode is deliberately ordered: later destinations wait for earlier successes and
+  are cancelled when one fails permanently.
 
 ## 7. Tunnel agent (primary differentiator)
 

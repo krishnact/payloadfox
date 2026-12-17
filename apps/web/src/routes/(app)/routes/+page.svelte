@@ -16,6 +16,13 @@
 	let testPayload = '{}';
 	let testOut = null;
 
+	// Fan-out modes the delivery engine actually executes; 'load_balanced' is
+	// schema-legal but unimplemented and the API rejects it, so we must not
+	// offer it here.
+	const destModes = ['parallel', 'sequential'];
+	let mode = 'parallel';
+	let editMode = 'parallel';
+
 	async function call(fn, okMsg) {
 		error = '';
 		msg = '';
@@ -40,7 +47,8 @@
 				inv.createRoute({
 					name,
 					source,
-					destinations: dests.split(',').map((s) => s.trim()).filter(Boolean)
+					destinations: dests.split(',').map((s) => s.trim()).filter(Boolean),
+					destination_mode: mode
 				}),
 			'created'
 		);
@@ -48,6 +56,7 @@
 			name = '';
 			source = '';
 			dests = '';
+			mode = 'parallel';
 			await load();
 		}
 	}
@@ -60,6 +69,10 @@
 			editName = detail.name;
 			editPriority = detail.priority;
 			editStatus = detail.status;
+			// Legacy rows may carry an unimplemented mode (e.g. load_balanced).
+			// Keep it visible in the select so the value is honest; the user
+			// moves it to a supported mode from there.
+			editMode = detail.destination_mode ?? 'parallel';
 		}
 	}
 
@@ -69,7 +82,8 @@
 				inv.patchRoute(sel, {
 					name: editName,
 					priority: Number(editPriority),
-					status: editStatus
+					status: editStatus,
+					destination_mode: editMode
 				}),
 			'saved'
 		);
@@ -128,8 +142,16 @@
 		<input type="text" placeholder="Name" bind:value={name} />
 		<input type="text" placeholder="Source ref" bind:value={source} />
 		<input type="text" placeholder="dest_key_1, dest_key_2" bind:value={dests} />
+		<!-- Only modes the delivery engine executes are offered; the API
+		     rejects the rest (see internal/delivery/modes.go). -->
+		<select bind:value={mode} title="Destination fan-out mode">
+			{#each destModes as m}
+				<option value={m}>{m}</option>
+			{/each}
+		</select>
 		<button on:click={create} disabled={!name || !source}>Create</button>
 	</span>
+	<p class="hint">parallel: all destinations fire at once · sequential: one at a time in destination order, a permanent failure cancels the rest</p>
 </div>
 
 {#if rows.length}
@@ -164,6 +186,11 @@
 		<span class="row">
 			<input type="text" bind:value={editName} />
 			<input type="number" bind:value={editPriority} />
+			<select bind:value={editMode} title="Destination fan-out mode">
+				{#each [...new Set([...destModes, editMode])] as m}
+					<option value={m}>{m}</option>
+				{/each}
+			</select>
 			<button on:click={save}>Save</button>
 			<button on:click={toggle}>{detail.status === 'enabled' ? 'Disable' : 'Enable'}</button>
 			<button on:click={remove}>Delete</button>
@@ -180,6 +207,11 @@
 {/if}
 
 <style>
+	.hint {
+		color: var(--muted, #6b7280);
+		font-size: 12px;
+		margin: 6px 0 0;
+	}
 	.row {
 		display: flex;
 		gap: 8px;

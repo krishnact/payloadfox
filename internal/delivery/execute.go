@@ -29,15 +29,37 @@ type dueDelivery struct {
 }
 
 // ClaimDue atomically marks up to limit due deliveries inflight and returns them.
+//
+// Sequential fan-out gate: on a route with destination_mode = 'sequential' a
+// delivery only becomes claimable once every earlier sibling of the same
+// (event, route) — ordered by route_destinations.execution_order — has
+// succeeded; an in-flight or retrying predecessor therefore blocks the chain,
+// while an earlier destination that was disabled/removed has no delivery row
+// and is skipped. Workflow deliveries (route_id IS NULL) and parallel routes
+// bypass the gate entirely. Nothing waits forever: when a sequential chain
+// dies, settle cancels the not-yet-run tail.
 func ClaimDue(ctx context.Context, pool *pgxpool.Pool, limit int) ([]dueDelivery, error) {
 	rows, err := pool.Query(ctx, `
 		UPDATE deliveries SET status = 'inflight', updated_at = now()
 		WHERE id IN (
-			SELECT id FROM deliveries
-			WHERE status IN ('pending','retrying')
-			  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-			ORDER BY next_attempt_at NULLS FIRST LIMIT $1
-			FOR UPDATE SKIP LOCKED
+			SELECT d.id FROM deliveries d
+			LEFT JOIN routes r ON r.id = d.route_id
+			LEFT JOIN route_destinations cur
+			       ON cur.route_id = d.route_id AND cur.destination_id = d.destination_id
+			WHERE d.status IN ('pending','retrying')
+			  AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= now())
+			  AND (r.destination_mode IS DISTINCT FROM 'sequential' OR NOT EXISTS (
+				SELECT 1
+				FROM route_destinations prev
+				JOIN deliveries pd ON pd.route_id = d.route_id
+				                 AND pd.event_id = d.event_id
+				                 AND pd.destination_id = prev.destination_id
+				WHERE prev.route_id = d.route_id
+				  AND prev.execution_order < cur.execution_order
+				  AND pd.status <> 'succeeded'
+			  ))
+			ORDER BY d.next_attempt_at NULLS FIRST LIMIT $1
+			FOR UPDATE OF d SKIP LOCKED
 		)
 		RETURNING id::text, event_id::text, destination_id::text, attempt_count
 	`, limit)
@@ -210,12 +232,58 @@ func settle(ctx context.Context, pool *pgxpool.Pool, d *dueDelivery, pol connect
 			return err
 		}
 	}
+	// Sequential chain stop: a dead_letter anywhere in a 'sequential' fan-out
+	// (permanent error or exhausted retries) cancels the not-yet-run tail in
+	// the same transaction, so the explorer shows a definite outcome per
+	// destination instead of deliveries waiting forever on a dead predecessor.
+	if nextStatus == "dead_letter" {
+		n, err := cancelSequentialTail(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			log.Printf("delivery %s dead_letter: cancelled %d later sequential deliveries", d.id, n)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	recordDeliveryUsage(ctx, pool, d.id, nextStatus)
 	log.Printf("delivery %s -> %s (%s)", d.id, nextStatus, errMsg)
 	return nil
+}
+
+// cancelSequentialTail stops a sequential fan-out chain after one of its
+// deliveries reached dead_letter: every later sibling (by
+// route_destinations.execution_order) of the same (event, route) that has not
+// run yet moves to 'cancelled' — a state the deliveries.status CHECK has
+// allowed since migration 000001, so no schema change is needed. The join on
+// routes enforces destination_mode='sequential', and workflow deliveries have
+// route_id NULL, so neither can match. Replayed predecessors (replay is
+// limited to dead_letter/succeeded) do not resurrect cancelled siblings;
+// their definite 'cancelled' row stays visible until a user deletes/re-runs.
+// Returns the number of rows cancelled.
+func cancelSequentialTail(ctx context.Context, tx DB, deliveryID string) (int64, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE deliveries s
+		SET status = 'cancelled',
+		    last_error = 'cancelled: earlier delivery in sequential route failed permanently',
+		    updated_at = now()
+		FROM deliveries f
+		JOIN routes r ON r.id = f.route_id AND r.destination_mode = 'sequential'
+		JOIN route_destinations fc ON fc.route_id = f.route_id AND fc.destination_id = f.destination_id
+		JOIN route_destinations sc ON sc.route_id = f.route_id AND sc.destination_id = s.destination_id
+		WHERE f.id = $1::uuid
+		  AND s.event_id = f.event_id
+		  AND s.route_id = f.route_id
+		  AND s.id <> f.id
+		  AND sc.execution_order > fc.execution_order
+		  AND s.status IN ('pending','retrying')
+	`, deliveryID)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // recordDeliveryUsage meters the completed attempt without ever failing the

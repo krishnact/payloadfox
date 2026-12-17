@@ -24,7 +24,9 @@ thing on your own hardware.
   configurable max attempts/duration, dead-letter queue, and manual replay
   (single, batch, time-range, filter).
 - **Routing & transformation** — condition-based routes (equals/regex/in/…),
-  payload transforms (redact, rename, header mapping), dry-run testing.
+  fan-out modes `parallel` and `sequential` (ordered, a permanent failure
+  cancels the rest; `load_balanced` is not implemented and is rejected by the
+  API), payload transforms (redact, rename, header mapping), dry-run testing.
 - **Workflows** — visual builder with filter/transform/delay/deliver steps,
   draft → publish → version → rollback, execution history.
 - **Tunnel agent** — bootstrap token → mTLS client cert from your instance's
@@ -41,6 +43,8 @@ thing on your own hardware.
   unpublished outbox rows are never deleted; the scheduler sweeps
   automatically.
 - **Dashboard** — SvelteKit web app covering every operation above.
+- **Billing** — the cloud edition supports Stripe (international, USD) and
+  Doku (Indonesia, IDR) hosted checkouts, activated via signed webhooks.
 - **SDKs** — Go, Node, PHP, Python.
 - **No phone-home, no telemetry** — a self-hosted instance talks only to
   what you configure.
@@ -90,7 +94,7 @@ cd apps/web && npm install && npm run dev   # :5173
 | | **Self-hosted (this repo, default)** | **payloadfox.com (managed)** |
 |---|---|---|
 | Gateway, connectors, tunnel, workflows, dashboard | everything | everything |
-| Event quotas / plan enforcement | **none — unlimited** | Stripe-backed plans |
+| Event quotas / plan enforcement | **none — unlimited** | Stripe- and Doku-backed plans |
 | Ops (scaling, backups, upgrades, support) | you | us |
 
 `EDITION=oss` is the default and has no code-level caps, expiry, or

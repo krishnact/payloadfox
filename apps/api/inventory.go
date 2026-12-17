@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/stacklab-cs/payloadfox/internal/connector"
+	"github.com/stacklab-cs/payloadfox/internal/delivery"
 )
 
 func readBody(w http.ResponseWriter, r *http.Request, max int64) ([]byte, bool) {
@@ -80,6 +81,9 @@ var validMatchModes = map[string]bool{
 	"all_matching": true, "first_match": true, "priority_order": true,
 }
 
+// validDestModes mirrors the routes.destination_mode CHECK. Only the subset
+// accepted by delivery.SupportedDestMode is actually executed; the rest are
+// rejected explicitly at create/patch (never silently skipped at dispatch).
 var validDestModes = map[string]bool{
 	"parallel": true, "sequential": true, "load_balanced": true,
 }
@@ -743,6 +747,10 @@ func createRoute(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown destination_mode"})
 			return
 		}
+		if !delivery.SupportedDestMode(destMode) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": delivery.UnsupportedModeError(destMode)})
+			return
+		}
 		status := in.Status
 		if status == "" {
 			status = "enabled"
@@ -963,6 +971,10 @@ func patchRoute(pool *pgxpool.Pool) http.HandlerFunc {
 		if in.DestMode != nil {
 			if !validDestModes[*in.DestMode] {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown destination_mode"})
+				return
+			}
+			if !delivery.SupportedDestMode(*in.DestMode) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": delivery.UnsupportedModeError(*in.DestMode)})
 				return
 			}
 			args = append(args, *in.DestMode)
