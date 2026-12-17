@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
+### Added
+
+- PHP SDK is now installable via Composer (`stacklab/payloadfox`) — root
+  `composer.json` package entry plus `export-ignore` rules so the dist ships
+  only the PHP SDK from this monorepo.
+
+### Changed
+
+- Python SDK published to PyPI (`payloadfox`); workflow `pypi` job now uses
+  `PYPI_TOKEN` (switch to trusted publishing after token rotation).
+
 ## [0.1.0] - 2026-12-18
 
 Initial open-source release.
@@ -34,5 +47,6 @@ Initial open-source release.
 - Docker Compose full-stack deployment, Docker Swarm stack, CI (Go/web/SDK/
   migrations/docker/e2e smoke).
 
-[Unreleased]: https://github.com/stacklab-cs/payloadfox/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/stacklab-cs/payloadfox/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/stacklab-cs/payloadfox/releases/tag/v0.1.1
 [0.1.0]: https://github.com/stacklab-cs/payloadfox/releases/tag/v0.1.0

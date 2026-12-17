@@ -162,11 +162,11 @@ go get github.com/stacklab-cs/payloadfox/packages/sdk-go
 npm install payloadfox
 # Python
 pip install payloadfox
+# PHP
+composer require stacklab/payloadfox
 ```
 
-PHP (`composer require stacklab/payloadfox`) ships from
-[`packages/sdk-php`](packages/sdk-php) — same API surface; it publishes to
-Packagist from this repo as soon as the package entry is registered.
+All four SDKs live in [`packages/`](packages/) with the same API surface.
 
 ## License
 
