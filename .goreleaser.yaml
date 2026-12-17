@@ -32,10 +32,30 @@ builds:
     goarch: [amd64, arm64]
 
 archives:
-  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .ID }}_{{ .Os }}_{{ .Arch }}"
+  # One archive per build: the binaries target different OS/arch matrices
+  # (api + agent also build for darwin/windows; worker & scheduler linux only),
+  # and goreleaser rejects a shared archive with per-platform binary-count drift.
+  - id: api
+    ids: [api]
+    name_template: "payloadfox-api_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - README.md
+  - id: worker
+    ids: [worker]
+    name_template: "payloadfox-worker_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+  - id: scheduler
+    ids: [scheduler]
+    name_template: "payloadfox-scheduler_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+  - id: tunnel-agent
+    ids: [tunnel-agent]
+    name_template: "payloadfox-tunnel-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
 
 checksum:
   name_template: checksums.txt
