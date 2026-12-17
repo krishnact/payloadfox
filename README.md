@@ -160,12 +160,13 @@ Changelog: [CHANGELOG.md](CHANGELOG.md)
 go get github.com/stacklab-cs/payloadfox/packages/sdk-go
 # Node
 npm install payloadfox
+# Python
+pip install payloadfox
 ```
 
-Python (`pip`) and PHP (`composer`) SDKs live in
-[`packages/`](packages/) with the same API surface and ship to their
-registries shortly after this release — meanwhile `pip install` /
-`composer require` from the repo path works fine.
+PHP (`composer require stacklab/payloadfox`) ships from
+[`packages/sdk-php`](packages/sdk-php) — same API surface; it publishes to
+Packagist from this repo as soon as the package entry is registered.
 
 ## License
 
