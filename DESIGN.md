@@ -64,8 +64,8 @@ Defined in `apps/web/src/app.css` as CSS custom properties.
 
 ## Known follow-ups
 
-- Fonts are loaded via a Google Fonts `@import`, not self-hosted. Fine for
-  this stage; self-host before this ships somewhere that needs to work
-  offline or avoid the third-party request.
+- Fonts are self-hosted in `apps/web/static/fonts/` (variable woff2, latin +
+  latin-ext; OFL notices in `fonts/OFL.txt`; three latin weights preloaded in
+  `+layout.svelte`). No third-party font requests.
 - No dark/light mode toggle — the iron world is the only theme. Revisit if
   a light mode is ever requested; nothing here assumes it.
