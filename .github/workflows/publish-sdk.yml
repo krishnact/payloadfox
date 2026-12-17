@@ -56,3 +56,6 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: packages/sdk-python/dist/
+          # API token auth for the first release; switch to the pending
+          # trusted publisher (workflow identity, no secret) afterwards.
+          password: ${{ secrets.PYPI_TOKEN }}
