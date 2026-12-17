@@ -3,10 +3,10 @@ DB ?= payloadfox
 export
 PSQL ?= psql "$(DATABASE_URL)" -v ON_ERROR_STOP=1
 
-.PHONY: help tidy build fmt vet test test-web migrate-up migrate-down run-api run-worker run-scheduler compose-up compose-down compose-logs retention
+.PHONY: help tidy build fmt vet test test-integration test-web migrate-up migrate-down run-api run-worker run-scheduler compose-up compose-down compose-logs retention
 
 help:
-	@echo "tidy | build | fmt | vet | test | test-web | migrate-up | migrate-down"
+	@echo "tidy | build | fmt | vet | test | test-integration | test-web | migrate-up | migrate-down"
 	@echo "run-api | run-worker | run-scheduler | compose-up | compose-down | compose-logs | retention"
 
 tidy:
@@ -23,6 +23,15 @@ vet:
 
 test:
 	go test ./...
+
+# Handler-level integration tests against a real Postgres. The tests wipe the
+# public schema and re-apply migrations/*.up.sql themselves. Scratch DB:
+#   docker run -d --name pfint-pg -e POSTGRES_PASSWORD=postgres -p 54321:5432 postgres:17-alpine
+#   docker exec pfint-pg psql -U postgres -c 'CREATE DATABASE payloadfox'
+#   make test-integration   # then: docker rm -f pfint-pg
+TEST_DATABASE_URL ?= postgres://postgres:postgres@localhost:54321/payloadfox?sslmode=disable
+test-integration:
+	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./apps/api/... -count=1 -v
 
 test-web:
 	npm test --prefix apps/web

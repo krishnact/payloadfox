@@ -1,0 +1,39 @@
+name: integration
+
+# Handler-level integration tests for apps/api: real HTTP through httptest
+# against a live Postgres. Tests self-skip without TEST_DATABASE_URL, and
+# TestMain wipes + re-applies migrations/ itself, so no migrate step here.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: payloadfox
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports: ["5432:5432"]
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/payloadfox?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: Integration tests
+        run: go test ./apps/api/... -run Integration -v -count=1
+      - name: Full apps/api package
+        run: go test ./apps/api/... -count=1
