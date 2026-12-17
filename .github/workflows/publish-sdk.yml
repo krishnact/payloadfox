@@ -1,0 +1,58 @@
+name: publish-sdk
+
+# Manual SDK releases. Requires one secret per registry:
+#   NPM_TOKEN            (npm automation token)
+#   PyPI API token via trusted publishing (no secret needed; needs pypi.org
+#                        project linked to this repo/workflow)
+#   Packagist is done by tagging + connecting https://packagist.org to the
+#   repo (no workflow). Go releases are just the git tag itself.
+on:
+  workflow_dispatch:
+    inputs:
+      sdk:
+        type: choice
+        options: [node, python, all]
+        default: all
+
+jobs:
+  npm:
+    if: inputs.sdk == 'node' || inputs.sdk == 'all'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/sdk-node
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - run: npm ci
+      - run: npm test
+      - run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  pypi:
+    if: inputs.sdk == 'python' || inputs.sdk == 'all'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/sdk-python
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build twine
+      - run: python3 tests/run.py
+      - run: python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: packages/sdk-python/dist/

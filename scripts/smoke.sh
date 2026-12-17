@@ -24,6 +24,11 @@ wait_up; ok "api up"
 curl -fsS "$API/readyz" >/dev/null || fail "api not ready (db?)"
 ok "readyz"
 
+# the node server may still be booting; give it a moment like the api
+for i in $(seq 1 30); do
+  curl -fsS "$WEB/" >/dev/null 2>&1 && break
+  sleep 2
+done
 curl -fsS "$WEB/" >/dev/null || fail "dashboard not serving at $WEB"
 ok "dashboard http"
 
