@@ -1,0 +1,163 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      nats:
+        image: nats:alpine
+        options: >-
+          --health-cmd "wget -q -O- http://localhost:8222/varz || exit 1"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports: ["4222:4222", "8222:8222"]
+      kafka:
+        image: apache/kafka:3.8.0
+        env:
+          CLUSTER_ID: X3BpQ2VQRXCacx2J9sIu2g
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+        ports: ["9092:9092"]
+      rabbitmq:
+        image: rabbitmq:3-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: pf
+          RABBITMQ_DEFAULT_PASS: pf_secret
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping || exit 1"
+          --health-interval 10s --health-timeout 5s --health-retries 6
+        ports: ["5672:5672", "15672:15672"]
+      mongo:
+        image: mongo:8.0.4
+        ports: ["27017:27017"]
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: pf_secret
+          MYSQL_DATABASE: payloadfox
+        options: >-
+          --health-cmd "mysqladmin --user=root --password=$$MYSQL_ROOT_PASSWORD ping || exit 1"
+          --health-interval 10s --health-timeout 5s --health-retries 6
+        ports: ["3307:3306"]
+      mosquitto:
+        image: eclipse-mosquitto:latest
+        ports: ["1883:1883"]
+    env:
+      NATS_TEST_URL: nats://127.0.0.1:4222
+      KAFKA_TEST_BROKERS: 127.0.0.1:9092
+      RABBITMQ_TEST_URL: amqp://pf:pf_secret@127.0.0.1:5672/
+      MYSQL_TEST_DSN: root:pf_secret@tcp(127.0.0.1:3307)/payloadfox?parseTime=true
+      MONGO_TEST_URI: mongodb://127.0.0.1:27017/?directConnection=true
+      MQTT_TEST_BROKER: tcp://127.0.0.1:1883
+      S3_TEST_ENDPOINT: http://127.0.0.1:5000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "moto[server]" boto3
+      - run: nohup python3 -m moto.server -p5000 >/tmp/moto.log 2>&1 & sleep 6; python3 -c "import socket;socket.create_connection(('127.0.0.1',5000),10)"
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
+
+  migrate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: password
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+        ports: ["5432:5432"]
+    env:
+      PGPASSWORD: password
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE payloadfox;"
+      # every migration up, in order
+      - run: |
+          for f in $(ls migrations/*.up.sql | sort); do
+            echo "==> $f"; psql -h 127.0.0.1 -U postgres -d payloadfox -v ON_ERROR_STOP=1 -f "$f" || exit 1;
+          done
+      # the full schema must support the app's own sanity queries
+      - run: |
+          psql -h 127.0.0.1 -U postgres -d payloadfox -v ON_ERROR_STOP=1 -c \
+            "SELECT count(*) FROM plans WHERE code='free'; SELECT count(*) FROM information_schema.tables WHERE table_schema='public';"
+      - run: test "$(psql -h 127.0.0.1 -U postgres -d payloadfox -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';")" -ge "19"
+      # every migration down, in reverse — clean rollback
+      - run: |
+          for f in $(ls migrations/*.down.sql | sort -r); do
+            echo "==> $f"; psql -h 127.0.0.1 -U postgres -d payloadfox -v ON_ERROR_STOP=1 -f "$f" || exit 1;
+          done
+      - run: test "$(psql -h 127.0.0.1 -U postgres -d payloadfox -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';")" = "0"
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --prefix apps/web
+      - run: npm test --prefix apps/web
+      - run: npm run build --prefix apps/web
+
+  sdks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: curl, json
+      - run: go test ./packages/sdk-go/...
+      - run: npm test --prefix packages/sdk-node
+      - run: php packages/sdk-php/tests/run.php
+      - run: python3 packages/sdk-python/tests/run.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deployments/docker/Dockerfile -t payloadfox/api:ci .
+      - run: docker build -f deployments/docker/Dockerfile.web -t payloadfox/web:ci apps/web
+
+  selfhost-e2e:
+    runs-on: ubuntu-latest
+    needs: [docker]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot the full compose stack
+        run: docker compose up -d --build
+      - name: Smoke test
+        run: bash scripts/smoke.sh
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --tail=200

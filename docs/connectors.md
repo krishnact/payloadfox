@@ -1,0 +1,39 @@
+# Destination connectors
+
+Each destination has a `destination_type` and a `target_config` JSON object.
+Credentials inside `target_config` (tokens, DSNs, passwords) are stored with
+the destination and never returned by the API after creation.
+
+Templates: string values that support `{{...}}` templating are noted below.
+Available variables include `{{event_type}}`, `{{event_id}}`, and payload
+fields (e.g. `{{payload.order_id}}`), rendered per delivery.
+
+| Type | `target_config` | Semantics |
+|---|---|---|
+| `http` (default) | `url` (required), optional `auth: {type: "bearer", token}` | POST JSON; custom headers from the destination; no redirects (blocked by policy); honors `Retry-After`; SSRF guard: private IPs require a tunnel. |
+| `tunnel` | `service` — tunnel agent service alias | Sends through a registered agent's mTLS stream to a private HTTP service. Same status semantics as `http`. |
+| `redis` | `addr`, `stream`, optional `username`, `password`, `db`, `maxlen` | `XADD` into a Redis Stream; `maxlen` applies `MAXLEN ~`. |
+| `slack` | `webhook_url` | Incoming-webhook POST; event JSON in the payload. |
+| `discord` | `webhook_url`, optional `content` (template), `username` | Webhook message; `content` template overrides raw JSON body. |
+| `nats` | `url`, `subject` (template, e.g. `events.{{event_type}}`), optional `username`/`password`/`token` | One JetStream-less publish per delivery; subject templating per event type. |
+| `kafka` | `brokers`, `topic` (template), optional `username`/`password`/`mechanism` (`plain`\|`scram`) | Producer send with `AllIsr` acks; topic templating per event type; SASL plain/scram. |
+| `rabbitmq` | `url`, `exchange`, `routing_key` (template), optional `declare_queue` | Publish; auto-declares the queue/binding when enabled. |
+| `mqtt` | `url`, `topic` (template), optional `auth`, `qos` (0/1/2, default 1), `retained` | QoS 1 default; retained off. |
+| `postgres` | `conn` (DSN), `schema`, `table` | Fixed-schema row insert (`id`, `event_type`, `payload`, `received_at`). |
+| `mysql` | `dsn`, `table` | Fixed-schema row insert; idempotent upsert on event id. |
+| `mongo` | `uri`, `db`, `collection` | Upsert a document keyed by event id — replays stay idempotent. |
+| `email` | `host`, `port`, `encryption` (`tls`\|`starttls`\|`none`), `from`, `to`, optional `username`/`password`, `subject` (template) | SMTP send; payload JSON in the body. |
+| `s3` / `minio` | `endpoint` (optional for AWS), `bucket`, `access_key_id`, `secret_access_key`, `key` (template) | SigV4 `PUT Object`; object key templating. |
+
+Unknown types fail permanently (never retried). Stranded `inflight`
+deliveries are reaped back to retry after 5 minutes.
+
+## Retriability
+
+All connectors funnel HTTP-level results through a shared classifier:
+`2xx` succeeds; `408`, `429`, `5xx` and network errors retry (honoring
+`Retry-After` when present); other `4xx` fail permanently to the DLQ.
+
+## Adding a connector
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-destination-connector).

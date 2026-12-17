@@ -1,0 +1,24 @@
+name: 🔌 New connector
+description: Request or propose a new destination/source connector
+labels: connector
+body:
+  - type: textarea
+    id: target
+    attributes:
+      label: Destination system
+      placeholder: e.g. Google Pub/Sub, SQS, Pipedream…
+    validations:
+      required: true
+  - type: textarea
+    id: semantics
+    attributes:
+      label: Delivery semantics
+      description: Protocol/API, auth model, idempotency or ack behavior, anything retriable vs permanent.
+    validations:
+      required: true
+  - type: checkboxes
+    id: willing
+    attributes:
+      options:
+        - label: I'm willing to implement this connector (guide: CONTRIBUTING.md)
+          required: false

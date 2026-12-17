@@ -1,0 +1,24 @@
+{
+	"name": "payloadfox",
+	"version": "0.1.0",
+	"description": "PayloadFox Node SDK - publish events and read them back with bounded retries.",
+	"type": "module",
+	"main": "src/client.js",
+	"license": "Apache-2.0",
+	"author": "Stacklab",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/stacklab-cs/payloadfox.git",
+		"directory": "packages/sdk-node"
+	},
+	"homepage": "https://github.com/stacklab-cs/payloadfox/tree/main/packages/sdk-node",
+	"bugs": "https://github.com/stacklab-cs/payloadfox/issues",
+	"keywords": ["webhook", "event-gateway", "events", "payloadfox"],
+	"publishConfig": { "access": "public" },
+	"scripts": {
+		"test": "node --test test/*.test.js"
+	},
+	"engines": {
+		"node": ">=18"
+	}
+}

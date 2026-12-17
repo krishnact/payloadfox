@@ -1,0 +1,154 @@
+# PayloadFox full local stack: one command to run the whole product.
+#
+#   cp .env.example .env   # optional; sensible defaults below
+#   docker compose up -d --build
+#   open http://localhost:3000     # dashboard (sign up bootstraps an org)
+#   curl http://localhost:8080/healthz
+#   docker compose --profile storage up -d   # + MinIO for s3/minio destinations
+#
+# Migrations run automatically (one-shot `migrate` service) before api/worker.
+# Postgres/MinIO credentials come from .env (POSTGRES_PASSWORD,
+# MINIO_ROOT_PASSWORD) and default to dev values — set real ones for anything
+# reachable beyond localhost. If 5432 is taken, set POSTGRES_PORT=5433.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    profiles: [storage]   # optional: only needed for s3/minio destinations.
+                          # Enable with: docker compose --profile storage up -d
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - ./migrations:/migrations:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        until psql -h postgres -U postgres -c 'select 1' >/dev/null 2>&1; do sleep 1; done;
+        createdb -h postgres -U postgres payloadfox 2>/dev/null || true;
+        for f in $$(ls /migrations/*.up.sql | sort); do
+          echo "applying $$f";
+          psql -h postgres -U postgres -d payloadfox -v ON_ERROR_STOP=1 -f $$f || exit 1;
+        done;
+        echo "migrations complete"
+
+  api:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile
+    command: ["/app"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/payloadfox?sslmode=disable
+      REDIS_ADDR: redis:6379
+      EDITION: ${EDITION:-oss}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TUNNEL_CA_DIR: /pfdata/tunnel-ca
+      TUNNEL_PUBLIC_ADDR: ${TUNNEL_PUBLIC_ADDR:-localhost:8443}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+    volumes:
+      - pf-data:/pfdata
+    ports:
+      - "8080:8080"
+
+  worker:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile
+    entrypoint: ["/worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/payloadfox?sslmode=disable
+      REDIS_ADDR: redis:6379
+      TUNNEL_ADDR: 0.0.0.0:8443
+      TUNNEL_CA_DIR: /pfdata/tunnel-ca
+    volumes:
+      - pf-data:/pfdata
+    ports:
+      - "8443:8443"
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: deployments/docker/Dockerfile
+    entrypoint: ["/scheduler"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/payloadfox?sslmode=disable
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-true}
+      RETENTION_INTERVAL: ${RETENTION_INTERVAL:-24h}
+      EVENTS_DAYS: ${EVENTS_DAYS:-90}
+      ATTEMPTS_DAYS: ${ATTEMPTS_DAYS:-30}
+      OUTBOX_DAYS: ${OUTBOX_DAYS:-7}
+      AUDIT_DAYS: ${AUDIT_DAYS:-365}
+
+  web:
+    build:
+      context: apps/web
+      dockerfile: ../../deployments/docker/Dockerfile.web
+    depends_on: [api]
+    environment:
+      PORT: "3000"
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8080}
+    ports:
+      - "3000:3000"
+
+volumes:
+  pg-data:
+  redis-data:
+  minio-data:
+  pf-data:

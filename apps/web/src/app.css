@@ -1,0 +1,413 @@
+/* PayloadFox dashboard — signal-box world.
+   "Route anywhere" is a railway interlocking: levers route trains to
+   tracks the way routes send events to destinations. Brass instrument
+   plates on oxidized iron; red/amber/green are never decoration — they
+   are the same colors a block signal uses, reused for delivery status. */
+
+@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700;800&family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+	/* oxidized iron ground */
+	--iron-0: #0b1110;
+	--iron-1: #121a18;
+	--iron-2: #192320;
+	--iron-3: #22302b;
+	--line: #2b3b35;
+	--line-strong: #3c524a;
+
+	/* enamel plate ink */
+	--ivory: #ece6d6;
+	--ivory-dim: #c9c2ac;
+	--muted: #8fa198;
+
+	/* brass — carries most of the accent weight */
+	--brass: #c99645;
+	--brass-bright: #e3b563;
+	--brass-dim: #8a6a37;
+
+	/* signal lamps — status semantics, never decoration */
+	--signal-green: #4fae72;
+	--signal-green-dim: #2c4536;
+	--signal-amber: #e0a030;
+	--signal-amber-dim: #4a3a1c;
+	--signal-red: #d9564a;
+	--signal-red-dim: #4a2622;
+
+	--radius: 3px;
+	--radius-lg: 6px;
+	--font-display: 'Oxanium', ui-sans-serif, system-ui, sans-serif;
+	--font-body: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', monospace;
+	--shadow-plate: 0 1px 0 rgba(236, 230, 214, 0.04) inset, 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	background: var(--iron-0);
+	color: var(--ivory);
+	font-family: var(--font-body);
+	font-size: 15px;
+	line-height: 1.55;
+	background-image: radial-gradient(ellipse 1200px 600px at 20% -10%, rgba(201, 150, 69, 0.07), transparent 60%);
+}
+
+h1,
+h2,
+h3 {
+	font-family: var(--font-display);
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	margin: 0 0 8px;
+	color: var(--ivory);
+}
+
+h1 {
+	font-size: 26px;
+}
+h2 {
+	font-size: 19px;
+}
+h3 {
+	font-size: 15px;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--brass-bright);
+}
+
+a {
+	color: var(--brass-bright);
+	text-decoration: none;
+}
+a:hover {
+	text-decoration: underline;
+}
+
+p.lead {
+	color: var(--muted);
+	margin: 0 0 20px;
+	font-size: 15px;
+	max-width: 56ch;
+}
+
+code,
+.mono {
+	font-family: var(--font-mono);
+	font-size: 0.85em;
+}
+
+code {
+	background: var(--iron-2);
+	border: 1px solid var(--line);
+	padding: 1px 6px;
+	border-radius: var(--radius);
+	color: var(--brass-bright);
+}
+
+/* ---------- kicker: the stenciled plate label above a heading ---------- */
+.kicker {
+	font-family: var(--font-display);
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	color: var(--brass);
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+.kicker::before {
+	content: '';
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--brass);
+	box-shadow: 0 0 6px var(--brass);
+}
+
+/* ---------- panels: instrument plates riveted to the iron ground ---------- */
+.panel,
+.card {
+	background: linear-gradient(180deg, var(--iron-2), var(--iron-1));
+	border: 1px solid var(--line);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow-plate);
+	padding: 18px 20px;
+	margin: 0 0 16px;
+}
+.panel > strong,
+.card > strong {
+	display: block;
+	font-family: var(--font-display);
+	font-size: 13px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--brass-bright);
+	margin-bottom: 10px;
+}
+
+/* ---------- forms ---------- */
+label {
+	display: block;
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--muted);
+	margin-bottom: 5px;
+}
+
+input[type='text'],
+input[type='email'],
+input[type='password'],
+input[type='number'],
+input[type='search'],
+textarea,
+select {
+	font: inherit;
+	font-size: 14px;
+	background: var(--iron-0);
+	color: var(--ivory);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius);
+	padding: 9px 11px;
+	width: 100%;
+	transition: border-color 0.15s;
+}
+input::placeholder,
+textarea::placeholder {
+	color: #5c6b64;
+}
+input:focus,
+textarea:focus,
+select:focus {
+	outline: none;
+	border-color: var(--brass);
+	box-shadow: 0 0 0 2px rgba(201, 150, 69, 0.2);
+}
+select {
+	appearance: none;
+	background-image: linear-gradient(45deg, transparent 50%, var(--brass) 50%),
+		linear-gradient(135deg, var(--brass) 50%, transparent 50%);
+	background-position: calc(100% - 16px) center, calc(100% - 11px) center;
+	background-size: 5px 5px, 5px 5px;
+	background-repeat: no-repeat;
+	padding-right: 30px;
+}
+
+.field {
+	margin-bottom: 14px;
+}
+.row {
+	display: flex;
+	gap: 10px;
+	flex-wrap: wrap;
+	align-items: flex-end;
+}
+.row > .field {
+	margin-bottom: 0;
+	flex: 1 1 160px;
+}
+
+/* ---------- buttons: a lever, thrown ---------- */
+button,
+.btn {
+	font: inherit;
+	font-family: var(--font-display);
+	font-size: 13px;
+	font-weight: 700;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	padding: 10px 16px;
+	border-radius: var(--radius);
+	border: 1px solid var(--brass);
+	background: linear-gradient(180deg, var(--brass-bright), var(--brass));
+	color: #1b1304;
+	cursor: pointer;
+	transition: filter 0.1s, transform 0.05s;
+}
+button:hover:not(:disabled),
+.btn:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+button:active:not(:disabled),
+.btn:active:not(:disabled) {
+	transform: translateY(1px);
+}
+button:disabled,
+.btn:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+button.ghost,
+.btn.ghost {
+	background: transparent;
+	color: var(--brass-bright);
+	border-color: var(--line-strong);
+}
+button.ghost:hover,
+.btn.ghost:hover {
+	border-color: var(--brass);
+}
+button.danger,
+.btn.danger {
+	background: linear-gradient(180deg, #e2726a, var(--signal-red));
+	border-color: var(--signal-red);
+	color: #250b09;
+}
+button.small,
+.btn.small {
+	padding: 6px 11px;
+	font-size: 11px;
+}
+
+/* ---------- tables: the block-instrument register ---------- */
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13.5px;
+}
+th {
+	text-align: left;
+	padding: 8px 12px;
+	font-family: var(--font-display);
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--muted);
+	border-bottom: 1px solid var(--line-strong);
+}
+td {
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--line);
+	color: var(--ivory-dim);
+	vertical-align: middle;
+}
+tbody tr:hover {
+	background: rgba(201, 150, 69, 0.05);
+}
+
+/* ---------- signal lamps: status, not decoration ---------- */
+.lamp {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	font-family: var(--font-display);
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	padding: 4px 9px 4px 7px;
+	border-radius: 999px;
+}
+.lamp::before {
+	content: '';
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+}
+.lamp.green {
+	color: var(--signal-green);
+	background: var(--signal-green-dim);
+}
+.lamp.green::before {
+	background: var(--signal-green);
+	box-shadow: 0 0 6px var(--signal-green);
+}
+.lamp.amber {
+	color: var(--signal-amber);
+	background: var(--signal-amber-dim);
+}
+.lamp.amber::before {
+	background: var(--signal-amber);
+	box-shadow: 0 0 6px var(--signal-amber);
+}
+.lamp.red {
+	color: var(--signal-red);
+	background: var(--signal-red-dim);
+}
+.lamp.red::before {
+	background: var(--signal-red);
+	box-shadow: 0 0 6px var(--signal-red);
+}
+.lamp.grey {
+	color: var(--muted);
+	background: var(--iron-3);
+}
+.lamp.grey::before {
+	background: var(--muted);
+}
+
+.status-ok {
+	color: var(--signal-green);
+	font-weight: 600;
+}
+.status-bad {
+	color: var(--signal-red);
+	font-weight: 600;
+}
+
+/* ---------- empty state ---------- */
+.empty {
+	text-align: center;
+	padding: 48px 20px;
+	color: var(--muted);
+	border: 1px dashed var(--line-strong);
+	border-radius: var(--radius-lg);
+}
+.empty strong {
+	display: block;
+	color: var(--ivory-dim);
+	font-family: var(--font-display);
+	margin-bottom: 6px;
+}
+
+/* ---------- stat tiles ---------- */
+.stat-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+	gap: 12px;
+	margin-bottom: 20px;
+}
+.stat {
+	background: linear-gradient(180deg, var(--iron-2), var(--iron-1));
+	border: 1px solid var(--line);
+	border-radius: var(--radius-lg);
+	padding: 14px 16px;
+	box-shadow: var(--shadow-plate);
+}
+.stat .n {
+	font-family: var(--font-display);
+	font-size: 28px;
+	font-weight: 700;
+	color: var(--brass-bright);
+	line-height: 1.1;
+}
+.stat .label {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--muted);
+	margin-top: 4px;
+}
+
+.badge {
+	display: inline-block;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	background: var(--iron-3);
+	border: 1px solid var(--line-strong);
+	padding: 2px 7px;
+	border-radius: var(--radius);
+	color: var(--ivory-dim);
+}
+
+hr {
+	border: none;
+	border-top: 1px solid var(--line);
+	margin: 20px 0;
+}

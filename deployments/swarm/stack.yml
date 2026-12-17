@@ -1,0 +1,107 @@
+version: "3.8"
+
+# Docker Swarm stack: core event gateway + infra + dashboard.
+# Prereqs on the swarm:
+#   docker secret create database_url ...          # postgres DSN
+#   docker secret create minio_root_password ...
+#   a named volume "pf-tunnel-ca" mounted on api+worker (shared tunnel CA)
+# Traefik (or any LB) fronts api (:8080), web (:3000) and the tunnel gateway
+# (:8443, TLS passthrough not needed â€” the gateway terminates mTLS itself).
+# Point ALLOWED_ORIGINS + TUNNEL_PUBLIC_ADDR + PUBLIC_API_URL at your domains.
+
+services:
+  redis:
+    image: redis:7-alpine
+    networks: [pf]
+    deploy:
+      replicas: 1
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+    secrets:
+      - minio_root_password
+    volumes: [minio-data:/data]
+    networks: [pf]
+
+  api:
+    image: ghcr.io/stacklab-cs/payloadfox:latest
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      REDIS_ADDR: redis:6379
+      EDITION: ${EDITION:-oss}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?set dashboard origins}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TUNNEL_CA_DIR: /pfca/tunnel-ca
+      TUNNEL_PUBLIC_ADDR: ${TUNNEL_PUBLIC_ADDR:?set host:port agents dial}
+      STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
+    secrets:
+      - database_url
+      - stripe_webhook_secret
+    volumes: [pf-tunnel-ca:/pfca]
+    ports: ["8080:8080"]
+    networks: [pf]
+    depends_on: [redis]
+    deploy:
+      replicas: 2
+
+  worker:
+    image: ghcr.io/stacklab-cs/payloadfox:latest
+    entrypoint: ["/worker"]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      REDIS_ADDR: redis:6379
+      TUNNEL_ADDR: 0.0.0.0:8443
+      TUNNEL_CA_DIR: /pfca/tunnel-ca
+    secrets:
+      - database_url
+    volumes: [pf-tunnel-ca:/pfca]
+    ports: ["8443:8443"]
+    networks: [pf]
+    deploy:
+      replicas: 2
+      # NOTE: with >1 worker replicas the gateway ports collide on shared
+      # hosts; pin tunnel serving to one node (placement constraints) or run
+      # a single replica until the tunnel gateway is split out.
+
+  scheduler:
+    image: ghcr.io/stacklab-cs/payloadfox:latest
+    entrypoint: ["/scheduler"]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      RETENTION_ENABLED: ${RETENTION_ENABLED:-true}
+      RETENTION_INTERVAL: ${RETENTION_INTERVAL:-24h}
+    secrets:
+      - database_url
+    networks: [pf]
+    deploy:
+      replicas: 1
+      mode: replicated
+
+  web:
+    image: ghcr.io/stacklab-cs/payloadfox-web:latest
+    environment:
+      PUBLIC_API_URL: ${PUBLIC_API_URL:?set public API origin}
+    ports: ["3000:3000"]
+    networks: [pf]
+    depends_on: [api]
+    deploy:
+      replicas: 2
+
+secrets:
+  database_url:
+    external: true
+  minio_root_password:
+    external: true
+  stripe_webhook_secret:
+    external: true
+
+volumes:
+  minio-data:
+  pf-tunnel-ca:
+
+networks:
+  pf:

@@ -1,0 +1,24 @@
+# PayloadFox dashboard: SvelteKit + adapter-node.
+# Build (from repo root): docker build -f deployments/docker/Dockerfile.web apps/web
+# Runtime config via env: PORT (default 3000), PUBLIC_API_URL (the base URL
+# the browser uses to reach the API).
+
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+ARG PUBLIC_API_URL=http://localhost:8080
+ENV PUBLIC_API_URL=$PUBLIC_API_URL
+RUN npm run build
+
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=3000
+# adapter-node keeps server deps external, so ship the installed tree.
+COPY --from=build /app/build ./build
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/package.json ./
+USER node
+EXPOSE 3000
+CMD ["node", "build"]

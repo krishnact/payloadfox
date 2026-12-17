@@ -1,0 +1,13 @@
+# Normalize line endings: repo stores LF, checkout keeps LF for scripts so
+# they run unmodified in Linux containers/CI regardless of dev OS.
+* text=auto
+*.sh text eol=lf
+*.sql text eol=lf
+Makefile text eol=lf
+*.go text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

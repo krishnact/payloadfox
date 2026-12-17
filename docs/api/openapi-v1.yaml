@@ -1,0 +1,986 @@
+openapi: 3.0.3
+info:
+  title: PayloadFox API
+  version: 1.0.0
+  description: Universal Event Gateway — ingestion, routing, delivery, tunnel. Draft of TDD v1.0.
+servers:
+  - url: https://api.payloadfox.com/v1
+    description: Managed service (payloadfox.com)
+  - url: http://localhost:8080/v1
+    description: Local / self-hosted
+security:
+  - bearerAuth: []
+paths:
+  /sources/{source_key}/events:
+    post:
+      summary: Receive webhook (ingestion)
+      operationId: ingestEvent
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SourceKey'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Raw provider payload, stored intact before signature verification.
+      responses:
+        '202':
+          description: Accepted durable (persisted before queueing).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /events:
+    post:
+      summary: Publish event (REST/SDK)
+      operationId: publishEvent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishEvent'
+      responses:
+        '202':
+          description: Accepted durable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestAccepted'
+    get:
+      summary: List events (cursor pagination)
+      operationId: listEvents
+      parameters:
+        - $ref: '#/components/parameters/SourceId'
+        - $ref: '#/components/parameters/EventType'
+        - $ref: '#/components/parameters/Status'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Event page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+  /events/{event_id}:
+    get:
+      summary: Get event (raw + normalized per retention)
+      operationId: getEvent
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: Event detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+  /events/{event_id}/deliveries:
+    get:
+      summary: List deliveries of an event
+      operationId: listEventDeliveries
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: Delivery list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Delivery'
+  /sources:
+    post:
+      summary: Create source
+      operationId: createSource
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceInput'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+    get:
+      summary: List sources
+      operationId: listSources
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Source page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Source'
+  /sources/{source_id}:
+    get:
+      summary: Get source (secret never returned)
+      operationId: getSource
+      parameters:
+        - $ref: '#/components/parameters/SourceIdPath'
+      responses:
+        '200':
+          description: Source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+    patch:
+      summary: Update source
+      operationId: updateSource
+      parameters:
+        - $ref: '#/components/parameters/SourceIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SourceInput'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Source'
+    delete:
+      summary: Delete source
+      operationId: deleteSource
+      parameters:
+        - $ref: '#/components/parameters/SourceIdPath'
+      responses:
+        '204':
+          description: Deleted.
+  /sources/{source_id}/rotate-secret:
+    post:
+      summary: Rotate source secret
+      operationId: rotateSourceSecret
+      parameters:
+        - $ref: '#/components/parameters/SourceIdPath'
+      responses:
+        '200':
+          description: New secret (shown once).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret:
+                    type: string
+  /destinations:
+    post:
+      summary: Create destination
+      operationId: createDestination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DestinationInput'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Destination'
+    get:
+      summary: List destinations
+      operationId: listDestinations
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Destination page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Destination'
+  /destinations/{destination_id}:
+    get:
+      summary: Get destination
+      operationId: getDestination
+      parameters:
+        - $ref: '#/components/parameters/DestinationId'
+      responses:
+        '200':
+          description: Destination.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Destination'
+    patch:
+      summary: Update destination
+      operationId: updateDestination
+      parameters:
+        - $ref: '#/components/parameters/DestinationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DestinationInput'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Destination'
+    delete:
+      summary: Delete destination
+      operationId: deleteDestination
+      parameters:
+        - $ref: '#/components/parameters/DestinationId'
+      responses:
+        '204':
+          description: Deleted.
+  /destinations/{destination_id}/test:
+    post:
+      summary: Send test event to destination
+      operationId: testDestination
+      parameters:
+        - $ref: '#/components/parameters/DestinationId'
+      responses:
+        '200':
+          description: Test attempt result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryAttempt'
+  /routes:
+    post:
+      summary: Create route
+      operationId: createRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteInput'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+    get:
+      summary: List routes
+      operationId: listRoutes
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Route page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Route'
+  /routes/{route_id}:
+    get:
+      summary: Get route
+      operationId: getRoute
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      responses:
+        '200':
+          description: Route.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+    patch:
+      summary: Update route
+      operationId: updateRoute
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteInput'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+    delete:
+      summary: Delete route
+      operationId: deleteRoute
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      responses:
+        '204':
+          description: Deleted.
+  /routes/{route_id}/test:
+    post:
+      summary: Dry-run route matching against sample payload
+      operationId: testRoute
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Matched destinations.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matched_destination_ids:
+                    type: array
+                    items:
+                      type: string
+  /routes/{route_id}/enable:
+    post:
+      summary: Enable route
+      operationId: enableRoute
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      responses:
+        '200':
+          description: Enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+  /routes/{route_id}/disable:
+    post:
+      summary: Disable route
+      operationId: disableRoute
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      responses:
+        '200':
+          description: Disabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+  /deliveries:
+    get:
+      summary: List deliveries (filterable)
+      operationId: listDeliveries
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Status'
+      responses:
+        '200':
+          description: Delivery page.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Delivery'
+  /deliveries/{delivery_id}:
+    get:
+      summary: Get delivery
+      operationId: getDelivery
+      parameters:
+        - $ref: '#/components/parameters/DeliveryId'
+      responses:
+        '200':
+          description: Delivery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+  /deliveries/{delivery_id}/attempts:
+    get:
+      summary: List delivery attempts
+      operationId: listDeliveryAttempts
+      parameters:
+        - $ref: '#/components/parameters/DeliveryId'
+      responses:
+        '200':
+          description: Attempt list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeliveryAttempt'
+  /deliveries/{delivery_id}/replay:
+    post:
+      summary: Replay single delivery (original payload default)
+      operationId: replayDelivery
+      parameters:
+        - $ref: '#/components/parameters/DeliveryId'
+      responses:
+        '202':
+          description: Replay scheduled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestAccepted'
+  /deliveries/replay:
+    post:
+      summary: Filtered batch replay
+      operationId: replayDeliveries
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                destination_id:
+                  type: string
+                status:
+                  type: string
+                from:
+                  type: string
+                  format: date-time
+                to:
+                  type: string
+                  format: date-time
+      responses:
+        '202':
+          description: Batch replay scheduled.
+  /tunnels/agents/register:
+    post:
+      summary: Register tunnel agent (returns single-use token)
+      operationId: registerTunnelAgent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                project_id:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Agent + single-use registration token.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  agent_id:
+                    type: string
+                    format: uuid
+                  public_id:
+                    type: string
+                  registration_token:
+                    type: string
+                    description: Shown once; short-lived, single-use.
+  /tunnels/agents:
+    get:
+      summary: List tunnel agents
+      operationId: listTunnelAgents
+      responses:
+        '200':
+          description: Agent list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TunnelAgent'
+  /tunnels/agents/{agent_id}:
+    get:
+      summary: Get tunnel agent
+      operationId: getTunnelAgent
+      parameters:
+        - name: agent_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Agent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TunnelAgent'
+  /tunnels/agents/{agent_id}/revoke:
+    post:
+      summary: Revoke agent credentials
+      operationId: revokeTunnelAgent
+      parameters:
+        - name: agent_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Revoked; reconnects rejected.
+  /tunnels/agents/{agent_id}/services:
+    post:
+      summary: Register local service alias on agent
+      operationId: registerTunnelService
+      parameters:
+        - name: agent_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TunnelServiceInput'
+      responses:
+        '201':
+          description: Service alias registered.
+    get:
+      summary: List agent service aliases
+      operationId: listTunnelServices
+      parameters:
+        - name: agent_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Service list.
+  /api-keys:
+    post:
+      summary: Create API key (secret shown once)
+      operationId: createApiKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name:
+                  type: string
+                environment_id:
+                  type: string
+                  format: uuid
+                scopes:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Key created; secret shown once.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  key_prefix:
+                    type: string
+                  secret:
+                    type: string
+                    description: Shown once only; stored as hash.
+    get:
+      summary: List API keys (no secrets)
+      operationId: listApiKeys
+      responses:
+        '200':
+          description: Key list without secrets.
+  /api-keys/{key_id}/rotate:
+    post:
+      summary: Rotate API key
+      operationId: rotateApiKey
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: New secret shown once.
+  /api-keys/{key_id}:
+    delete:
+      summary: Revoke API key
+      operationId: revokeApiKey
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Revoked.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Management API key (publish/source/tunnel keys scoped per use).
+  parameters:
+    SourceKey:
+      name: source_key
+      in: path
+      required: true
+      schema:
+        type: string
+    SourceId:
+      name: source_id
+      in: query
+      schema:
+        type: string
+    SourceIdPath:
+      name: source_id
+      in: path
+      required: true
+      schema:
+        type: string
+    DestinationId:
+      name: destination_id
+      in: path
+      required: true
+      schema:
+        type: string
+    RouteId:
+      name: route_id
+      in: path
+      required: true
+      schema:
+        type: string
+    EventId:
+      name: event_id
+      in: path
+      required: true
+      schema:
+        type: string
+    DeliveryId:
+      name: delivery_id
+      in: path
+      required: true
+      schema:
+        type: string
+    EventType:
+      name: event_type
+      in: query
+      schema:
+        type: string
+    Status:
+      name: status
+      in: query
+      schema:
+        type: string
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        default: 50
+        maximum: 200
+  responses:
+    Unauthorized:
+      description: Missing/invalid credentials or signature.
+    PayloadTooLarge:
+      description: Request body exceeds source size limit.
+    RateLimited:
+      description: Rate limit exceeded; retry per policy.
+  schemas:
+    IngestAccepted:
+      type: object
+      required: [success, event_id, status, received_at]
+      properties:
+        success:
+          type: boolean
+        event_id:
+          type: string
+        status:
+          type: string
+          example: accepted
+        received_at:
+          type: string
+          format: date-time
+    PublishEvent:
+      type: object
+      required: [type, data]
+      properties:
+        type:
+          type: string
+          example: order.created
+        source:
+          type: string
+        subject:
+          type: string
+        data:
+          type: object
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+        source_id:
+          type: string
+        event_type:
+          type: string
+        subject:
+          type: string
+        correlation_id:
+          type: string
+        raw_payload:
+          type: object
+        normalized_payload:
+          type: object
+        received_at:
+          type: string
+          format: date-time
+        processing_status:
+          type: string
+    EventPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        next_cursor:
+          type: string
+          nullable: true
+    Source:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        source_type:
+          type: string
+        endpoint_key:
+          type: string
+        status:
+          type: string
+    SourceInput:
+      type: object
+      required: [name, source_type]
+      properties:
+        name:
+          type: string
+        source_type:
+          type: string
+        auth_config:
+          type: object
+        signature_config:
+          type: object
+        rate_limit_config:
+          type: object
+    Destination:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        destination_type:
+          type: string
+        status:
+          type: string
+    DestinationInput:
+      type: object
+      required: [name, destination_type, target_config]
+      properties:
+        name:
+          type: string
+        destination_type:
+          type: string
+        target_config:
+          type: object
+        auth_config:
+          type: object
+        headers:
+          type: object
+        retry_policy:
+          type: object
+        timeout_ms:
+          type: integer
+    Route:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        priority:
+          type: integer
+        match_mode:
+          type: string
+        conditions:
+          type: array
+          items:
+            type: object
+        destination_mode:
+          type: string
+        status:
+          type: string
+    RouteInput:
+      type: object
+      required: [name, source_id]
+      properties:
+        name:
+          type: string
+        source_id:
+          type: string
+        priority:
+          type: integer
+        match_mode:
+          type: string
+        conditions:
+          type: array
+          items:
+            type: object
+        destination_mode:
+          type: string
+        destination_ids:
+          type: array
+          items:
+            type: string
+    Delivery:
+      type: object
+      properties:
+        id:
+          type: string
+        event_id:
+          type: string
+        destination_id:
+          type: string
+        route_id:
+          type: string
+        status:
+          type: string
+        attempt_count:
+          type: integer
+        next_attempt_at:
+          type: string
+          format: date-time
+          nullable: true
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        response_status:
+          type: integer
+          nullable: true
+        last_error:
+          type: string
+          nullable: true
+    DeliveryAttempt:
+      type: object
+      properties:
+        attempt_number:
+          type: integer
+        response_status:
+          type: integer
+          nullable: true
+        latency_ms:
+          type: integer
+          nullable: true
+        error_code:
+          type: string
+          nullable: true
+        error_message:
+          type: string
+          nullable: true
+    TunnelAgent:
+      type: object
+      properties:
+        id:
+          type: string
+        public_id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        last_heartbeat_at:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: string
+    TunnelServiceInput:
+      type: object
+      required: [service_alias, target_address]
+      properties:
+        service_alias:
+          type: string
+        target_address:
+          type: string
+        target_protocol:
+          type: string
+          enum: [http, https]
+        access_policy:
+          type: object

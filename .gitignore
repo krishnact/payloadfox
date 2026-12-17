@@ -1,0 +1,33 @@
+# dependencies / build output
+node_modules/
+.svelte-kit/
+build/
+dist/
+/bin/
+/out/
+
+# local environment & runtime state
+.env
+.env.local
+/var/
+*.log
+
+# runtime secrets: tunnel CA keys + agent credentials land under ./var
+# (TUNNEL_CA_DIR / PAYLOADFOX_AGENT_DIR defaults) — never commit these
+credentials.json
+key.pem
+cert.pem
+ca/
+
+# python / php / go tooling
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.coverage
+vendor/
+
+# editor / OS / agent tooling
+.DS_Store
+.idea/
+.vscode/
+.claude/

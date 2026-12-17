@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "payloadfox"
+version = "0.1.0"
+description = "PayloadFox Python SDK - publish events and read them back with bounded retries."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Stacklab" }]
+keywords = ["webhook", "event-gateway", "events", "payloadfox"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/stacklab-cs/payloadfox"
+Repository = "https://github.com/stacklab-cs/payloadfox"
+Issues = "https://github.com/stacklab-cs/payloadfox/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
