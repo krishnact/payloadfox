@@ -11,3 +11,22 @@ Makefile text eol=lf
 *.jpg binary
 *.ico binary
 *.woff2 binary
+
+# Composer dist (stacklab/payloadfox): ship only the PHP SDK, not the
+# monorepo. Packagist reads the root composer.json; GitHub zips honour these.
+/apps export-ignore
+/agents export-ignore
+/internal export-ignore
+/packages/sdk-go export-ignore
+/packages/sdk-node export-ignore
+/packages/sdk-python export-ignore
+/migrations export-ignore
+/deployments export-ignore
+/docs export-ignore
+/scripts export-ignore
+/.github export-ignore
+/.goreleaser.yaml export-ignore
+/docker-compose.yml export-ignore
+/Makefile export-ignore
+/go.mod export-ignore
+/go.sum export-ignore

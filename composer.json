@@ -1,6 +1,7 @@
 {
 	"name": "stacklab/payloadfox",
 	"description": "PayloadFox PHP SDK - publish events and read them back with bounded retries.",
+	"keywords": ["webhook", "event-gateway", "events", "payloadfox"],
 	"type": "library",
 	"license": "Apache-2.0",
 	"authors": [
@@ -11,8 +12,7 @@
 		"ext-curl": "*",
 		"ext-json": "*"
 	},
-	"require-dev": {},
 	"autoload": {
-		"psr-4": { "PayloadFox\\": "src/" }
+		"psr-4": { "PayloadFox\\": "packages/sdk-php/src/" }
 	}
 }
