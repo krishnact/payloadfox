@@ -545,6 +545,7 @@
 		margin-top: 0;
 	}
 	.cta-final .btn {
+		display: inline-flex;
 		margin-top: 18px;
 	}
 	@media (max-width: 1020px) {
