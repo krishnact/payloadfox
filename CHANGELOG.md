@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `sqs` destination connector: SigV4-signed SendMessage via the Query API
+  (shared signer extracted from `s3`), FIFO attributes, LocalStack endpoint
+  override; migrations 000011.
+- `pubsub` destination connector: REST publish with hand-rolled service
+  account JWT auth (no new deps), `PUBSUB_EMULATOR_HOST` support;
+  migration 000012.
+- Prometheus `GET /metrics` on the API (deliveries by status, events
+  ingested, outbox depth), gated behind `PF_METRICS_TOKEN`; 404 when unset.
+- Marketing i18n (EN + ID) with cookie/Accept-Language locale resolution,
+  SSR-correct `<html lang>`, language toggle, and key-parity tests.
+- `docs/recipes/`: per-connector recipes (http, kafka, nats, rabbitmq,
+  slack) with code-verified setup, shaping, retry tunes, and gotchas.
+
+### Fixed
+
+- `docs/connectors.md`: templating exposes top-level payload fields
+  (`{{order_id}}`, no `payload.` prefix existed); http bearer auth is read
+  from `auth_config`, not `target_config`.
+
 ## [0.1.1] - 2026-12-18
 
 ### Added
