@@ -28,7 +28,7 @@
 
 <section class="auth">
 	<div class="auth-card panel">
-		<div class="kicker">{t('signup.kicker')}</div>
+		<span class="head-note card-note">{t('signup.kicker')}</span>
 		<h1>{t('signup.title')}</h1>
 		<p class="lead">
 			{t('signup.lead')}
@@ -61,7 +61,7 @@
 				<div class="hint">{t('signup.password_hint')}</div>
 			</div>
 			{#if error}<p class="status-bad">{error}</p>{/if}
-			<button type="submit" disabled={busy} style="width: 100%"
+			<button type="submit" class="primary" disabled={busy} style="width: 100%"
 				>{busy ? t('signup.busy') : t('signup.submit')}</button
 			>
 		</form>
@@ -85,6 +85,9 @@
 		font-size: 11px;
 		color: var(--muted);
 		margin-top: 4px;
+	}
+	.row {
+		margin-bottom: 14px;
 	}
 	.switch {
 		margin: 18px 0 0;

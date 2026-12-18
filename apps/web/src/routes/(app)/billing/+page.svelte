@@ -186,6 +186,6 @@
 		font-size: 13px;
 	}
 	tr.row-active {
-		background: rgba(201, 150, 69, 0.08);
+		background: var(--amber-dim);
 	}
 </style>

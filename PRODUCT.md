@@ -33,7 +33,7 @@ The tunnel agent is the differentiator: an outbound-only mTLS gRPC stream from a
 - Private IPs are never dialed directly from the public worker — private targets must go through a registered tunnel agent.
 - Retention is per-table and plan-governed; expired payloads cannot be replayed (dashboard must communicate this).
 - Billing: Stripe-backed plans with monthly event quota enforced at ingest (429 when exceeded).
-- MVP complete: retry executor + DLQ replay and tunnel mTLS transport are implemented and tested. Route fan-out modes `parallel` and `sequential` are implemented (sequential runs destinations in `execution_order` and cancels the tail on a permanent failure); `load_balanced` is not implemented — the API rejects it explicitly, and any legacy route using it produces visible dead-letter deliveries. Outbound Stripe checkout (customers/subscriptions) is a managed-service component, not wired into the open-source binaries.
+- MVP complete: retry executor + DLQ replay and tunnel mTLS transport are implemented and tested. Route fan-out modes `parallel` and `sequential` are implemented (sequential runs destinations in `execution_order` and cancels the tail on a permanent failure); `load_balanced` is not implemented — the API rejects it explicitly, and any legacy route using it produces visible dead-letter deliveries. Stripe Checkout and Doku hosted payments are implemented in the cloud edition (`EDITION=cloud`) behind signed webhooks; the OSS edition has no billing caps.
 
 ## Brand Commitments
 

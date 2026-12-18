@@ -143,19 +143,20 @@
 		font-size: 11px;
 		text-transform: none;
 		font-weight: 500;
-		background: var(--iron-0);
+		background: var(--field);
 		border: 1px solid var(--line-strong);
 		color: var(--muted);
 		padding: 5px 10px;
-		border-radius: 999px;
+		border-radius: var(--radius);
 	}
 	.chip.on {
-		border-color: var(--brass);
-		color: var(--brass-bright);
-		background: var(--iron-2);
+		border-color: var(--red);
+		color: var(--red);
+		background: var(--red-dim);
 	}
 	.secret-panel {
-		border-color: var(--brass);
+		border-color: var(--red);
+		border-left-width: 3px;
 	}
 	.secret {
 		display: block;

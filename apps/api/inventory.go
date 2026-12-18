@@ -10,7 +10,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -81,11 +83,34 @@ var validMatchModes = map[string]bool{
 	"all_matching": true, "first_match": true, "priority_order": true,
 }
 
+var validHTTPMethods = map[string]bool{
+	"GET": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true, "HEAD": true, "OPTIONS": true,
+}
+
 // validDestModes mirrors the routes.destination_mode CHECK. Only the subset
 // accepted by delivery.SupportedDestMode is actually executed; the rest are
 // rejected explicitly at create/patch (never silently skipped at dispatch).
 var validDestModes = map[string]bool{
 	"parallel": true, "sequential": true, "load_balanced": true,
+}
+
+func normalizeMethods(methods []string) ([]string, bool) {
+	out := make([]string, 0, len(methods))
+	seen := map[string]bool{}
+	for _, m := range methods {
+		u := strings.ToUpper(strings.TrimSpace(m))
+		if u == "" {
+			continue
+		}
+		if !validHTTPMethods[u] {
+			return nil, false
+		}
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out, true
 }
 
 // ---------- sources ----------
@@ -97,13 +122,14 @@ func createSource(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		var in struct {
-			Name        string          `json:"name"`
-			SourceType  string          `json:"source_type"`
-			Auth        json.RawMessage `json:"auth_config"`
-			Signature   json.RawMessage `json:"signature_config"`
-			RateLimit   json.RawMessage `json:"rate_limit_config"`
-			EndpointKey string          `json:"endpoint_key"`
-			Status      string          `json:"status"`
+			Name           string          `json:"name"`
+			SourceType     string          `json:"source_type"`
+			Auth           json.RawMessage `json:"auth_config"`
+			Signature      json.RawMessage `json:"signature_config"`
+			RateLimit      json.RawMessage `json:"rate_limit_config"`
+			AllowedMethods []string        `json:"allowed_methods"`
+			EndpointKey    string          `json:"endpoint_key"`
+			Status         string          `json:"status"`
 		}
 		if !decodeJSON(w, body, &in) {
 			return
@@ -135,6 +161,11 @@ func createSource(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "configs must be JSON objects"})
 			return
 		}
+		allowed, ok := normalizeMethods(in.AllowedMethods)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "allowed_methods must contain valid HTTP methods"})
+			return
+		}
 		pub, err := newToken("src_")
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "key generation failed"})
@@ -150,10 +181,10 @@ func createSource(pool *pgxpool.Pool) http.HandlerFunc {
 		var id string
 		err = pool.QueryRow(r.Context(), `
 			INSERT INTO sources (environment_id, name, public_key, source_type, endpoint_key,
-			                     auth_config, signature_config, rate_limit_config, status)
-			VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9)
+			                     auth_config, signature_config, rate_limit_config, allowed_methods, status)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)
 			RETURNING id::text
-		`, envID(r), in.Name, pub, stype, ep, toJSON(auth), toJSON(sig), toJSON(rl), status).Scan(&id)
+		`, envID(r), in.Name, pub, stype, ep, toJSON(auth), toJSON(sig), toJSON(rl), toJSON(allowed), status).Scan(&id)
 		if err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
@@ -165,7 +196,7 @@ func createSource(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"id": id, "name": in.Name, "public_key": pub, "source_type": stype,
-			"endpoint_key": ep, "status": status,
+			"endpoint_key": ep, "status": status, "allowed_methods": allowed,
 		})
 	}
 }
@@ -191,14 +222,18 @@ func getSource(pool *pgxpool.Pool) http.HandlerFunc {
 
 func fetchSource(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[string]any, error) {
 	var id, name, pub, stype, ep, status string
-	var auth, sig, rl []byte
+	var auth, sig, rl, allowedRaw []byte
 	err := pool.QueryRow(ctx, `
 		SELECT id::text, name, public_key, source_type, endpoint_key, status,
-		       auth_config, signature_config, rate_limit_config
+		       auth_config, signature_config, rate_limit_config, allowed_methods
 		FROM sources WHERE environment_id = $1::uuid AND (id::text = $2 OR public_key = $2)
-	`, env, ref).Scan(&id, &name, &pub, &stype, &ep, &status, &auth, &sig, &rl)
+	`, env, ref).Scan(&id, &name, &pub, &stype, &ep, &status, &auth, &sig, &rl, &allowedRaw)
 	if err != nil {
 		return nil, err
+	}
+	allowed := []string{}
+	if len(allowedRaw) > 0 {
+		_ = json.Unmarshal(allowedRaw, &allowed)
 	}
 	return map[string]any{
 		"id": id, "name": name, "public_key": pub, "source_type": stype,
@@ -206,6 +241,7 @@ func fetchSource(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[
 		"auth_config":       json.RawMessage(auth),
 		"signature_config":  json.RawMessage(sig),
 		"rate_limit_config": json.RawMessage(rl),
+		"allowed_methods":   allowed,
 	}, nil
 }
 
@@ -217,11 +253,12 @@ func patchSource(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		var in struct {
-			Name      *string         `json:"name"`
-			Status    *string         `json:"status"`
-			Auth      json.RawMessage `json:"auth_config"`
-			Signature json.RawMessage `json:"signature_config"`
-			RateLimit json.RawMessage `json:"rate_limit_config"`
+			Name           *string         `json:"name"`
+			Status         *string         `json:"status"`
+			Auth           json.RawMessage `json:"auth_config"`
+			Signature      json.RawMessage `json:"signature_config"`
+			RateLimit      json.RawMessage `json:"rate_limit_config"`
+			AllowedMethods json.RawMessage `json:"allowed_methods"`
 		}
 		if !decodeJSON(w, body, &in) {
 			return
@@ -244,6 +281,20 @@ func patchSource(pool *pgxpool.Pool) http.HandlerFunc {
 			}
 			args = append(args, *in.Status)
 			sets = append(sets, "status = "+ph())
+		}
+		if len(in.AllowedMethods) > 0 {
+			var methods []string
+			if err := json.Unmarshal(in.AllowedMethods, &methods); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "allowed_methods must be an array"})
+				return
+			}
+			allowed, ok := normalizeMethods(methods)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "allowed_methods must contain valid HTTP methods"})
+				return
+			}
+			args = append(args, toJSON(allowed))
+			sets = append(sets, "allowed_methods = "+ph()+"::jsonb")
 		}
 		for key, raw := range map[string]json.RawMessage{
 			"auth_config": in.Auth, "signature_config": in.Signature, "rate_limit_config": in.RateLimit,
@@ -347,6 +398,76 @@ func quoteJSON(s string) string {
 	return string(raw)
 }
 
+// targetSummary returns a credential-free host/endpoint hint for flow views.
+func targetSummary(dtype string, raw []byte) string {
+	var m map[string]any
+	_ = json.Unmarshal(raw, &m)
+	str := func(keys ...string) string {
+		for _, k := range keys {
+			if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	cleanURL := func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			return raw
+		}
+		return u.Host
+	}
+	switch dtype {
+	case "http", "tunnel", "slack", "discord":
+		if dtype == "tunnel" {
+			return "service:" + str("service")
+		}
+		if u := str("url", "webhook_url"); u != "" {
+			return cleanURL(u)
+		}
+	case "kafka":
+		return str("brokers")
+	case "mongodb", "mongo":
+		u := str("uri")
+		if parsed, err := url.Parse(u); err == nil && parsed.Host != "" {
+			return parsed.Host
+		}
+		return u
+	case "postgres":
+		return cleanURL(str("conn"))
+	case "mysql":
+		if u := str("dsn"); u != "" {
+			if at := strings.LastIndex(u, "@"); at >= 0 {
+				u = u[at+1:]
+			}
+			if slash := strings.Index(u, "/"); slash >= 0 {
+				u = u[:slash]
+			}
+			return u
+		}
+	case "redis", "nats", "rabbitmq", "mqtt", "email", "s3", "minio", "sqs", "pubsub":
+		switch dtype {
+		case "redis", "nats", "mqtt":
+			return str("addr", "url")
+		case "rabbitmq":
+			return str("url")
+		case "email":
+			h := str("host")
+			if p := str("port"); p != "" {
+				return h + ":" + p
+			}
+			return h
+		case "s3", "minio":
+			return str("bucket", "endpoint")
+		case "sqs":
+			return cleanURL(str("queue_url"))
+		case "pubsub":
+			return str("project")
+		}
+	}
+	return ""
+}
+
 // ---------- destinations ----------
 
 func createDestination(pool *pgxpool.Pool) http.HandlerFunc {
@@ -378,7 +499,10 @@ func createDestination(pool *pgxpool.Pool) http.HandlerFunc {
 		if dtype == "" {
 			dtype = "http"
 		}
-		if _, known := connector.Get(dtype); !known {
+		// tunnel is a first-class destination type executed by the worker's
+		// tunnel gateway (internal/delivery/tunnel_exec.go) rather than a
+		// plain connector.Sender, so it is validated here explicitly.
+		if _, known := connector.Get(dtype); !known && dtype != "tunnel" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown destination_type"})
 			return
 		}
@@ -448,7 +572,7 @@ func createDestination(pool *pgxpool.Pool) http.HandlerFunc {
 func listDestinations(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := pool.Query(r.Context(), `
-			SELECT id::text, name, public_key, destination_type, status
+			SELECT id::text, name, public_key, destination_type, status, target_config
 			FROM destinations WHERE environment_id = $1::uuid ORDER BY created_at DESC LIMIT 100
 		`, envID(r))
 		if err != nil {
@@ -459,12 +583,14 @@ func listDestinations(pool *pgxpool.Pool) http.HandlerFunc {
 		out := []map[string]any{}
 		for rows.Next() {
 			var id, name, pub, dtype, status string
-			if err := rows.Scan(&id, &name, &pub, &dtype, &status); err != nil {
+			var target []byte
+			if err := rows.Scan(&id, &name, &pub, &dtype, &status, &target); err != nil {
 				continue
 			}
 			out = append(out, map[string]any{
 				"id": id, "name": name, "public_key": pub,
 				"destination_type": dtype, "status": status,
+				"target_summary": targetSummary(dtype, target),
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": out})
@@ -828,10 +954,12 @@ func listRoutes(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rows, err := pool.Query(r.Context(), `
 			SELECT r.id::text, r.name, r.public_key, r.priority, r.match_mode,
-			       r.destination_mode, r.status, COUNT(rd.destination_id)::int AS dests
-			FROM routes r LEFT JOIN route_destinations rd ON rd.route_id = r.id
+			       r.destination_mode, r.status, COUNT(rd.destination_id)::int AS dests,
+			       r.source_id::text, COALESCE(s.name,''), COALESCE(s.source_type,'')
+			FROM routes r JOIN sources s ON s.id = r.source_id
+			LEFT JOIN route_destinations rd ON rd.route_id = r.id
 			WHERE r.environment_id = $1::uuid
-			GROUP BY r.id ORDER BY r.priority, r.created_at LIMIT 100
+			GROUP BY r.id, s.name, s.source_type ORDER BY r.priority, r.created_at LIMIT 100
 		`, envID(r))
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
@@ -840,15 +968,15 @@ func listRoutes(pool *pgxpool.Pool) http.HandlerFunc {
 		defer rows.Close()
 		out := []map[string]any{}
 		for rows.Next() {
-			var id, name, pub, mm, dm, status string
+			var id, name, pub, mm, dm, status, srcID, srcName, srcType string
 			var prio, dests int
-			if err := rows.Scan(&id, &name, &pub, &prio, &mm, &dm, &status, &dests); err != nil {
+			if err := rows.Scan(&id, &name, &pub, &prio, &mm, &dm, &status, &dests, &srcID, &srcName, &srcType); err != nil {
 				continue
 			}
 			out = append(out, map[string]any{
 				"id": id, "name": name, "public_key": pub, "priority": prio,
 				"match_mode": mm, "destination_mode": dm, "status": status,
-				"destinations": dests,
+				"destinations": dests, "source_id": srcID, "source_name": srcName, "source_type": srcType,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": out})
@@ -856,19 +984,21 @@ func listRoutes(pool *pgxpool.Pool) http.HandlerFunc {
 }
 
 func fetchRoute(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[string]any, error) {
-	var id, name, pub, srcID, status, mm, dm string
+	var id, name, pub, srcID, srcName, srcType, srcKey, status, mm, dm string
 	var prio int
 	var conds []byte
 	err := pool.QueryRow(ctx, `
-		SELECT id::text, name, public_key, source_id::text, status, priority,
-		       match_mode, destination_mode, conditions
-		FROM routes WHERE environment_id = $1::uuid AND (id::text = $2 OR public_key = $2)
-	`, env, ref).Scan(&id, &name, &pub, &srcID, &status, &prio, &mm, &dm, &conds)
+		SELECT r.id::text, r.name, r.public_key, r.source_id::text, s.name, s.source_type, s.endpoint_key,
+		       r.status, r.priority, r.match_mode, r.destination_mode, r.conditions
+		FROM routes r JOIN sources s ON s.id = r.source_id
+		WHERE r.environment_id = $1::uuid AND (r.id::text = $2 OR r.public_key = $2)
+	`, env, ref).Scan(&id, &name, &pub, &srcID, &srcName, &srcType, &srcKey, &status, &prio, &mm, &dm, &conds)
 	if err != nil {
 		return nil, err
 	}
 	drows, err := pool.Query(ctx, `
-		SELECT d.id::text, d.public_key, d.name, rd.execution_order, rd.is_enabled
+		SELECT d.id::text, d.public_key, d.name, d.destination_type, d.status, d.target_config,
+		       rd.execution_order, rd.is_enabled
 		FROM route_destinations rd JOIN destinations d ON d.id = rd.destination_id
 		WHERE rd.route_id = $1::uuid ORDER BY rd.execution_order
 	`, id)
@@ -878,19 +1008,24 @@ func fetchRoute(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[s
 	defer drows.Close()
 	dests := []map[string]any{}
 	for drows.Next() {
-		var did, dpub, dname string
+		var did, dpub, dname, dtype, dstatus string
+		var target []byte
 		var order int
 		var enabled bool
-		if err := drows.Scan(&did, &dpub, &dname, &order, &enabled); err != nil {
+		if err := drows.Scan(&did, &dpub, &dname, &dtype, &dstatus, &target, &order, &enabled); err != nil {
 			continue
 		}
 		dests = append(dests, map[string]any{
-			"id": did, "public_key": dpub, "name": dname,
+			"id": did, "public_key": dpub, "name": dname, "destination_type": dtype,
+			"status": dstatus, "target_summary": targetSummary(dtype, target),
 			"execution_order": order, "is_enabled": enabled,
 		})
 	}
 	return map[string]any{
 		"id": id, "name": name, "public_key": pub, "source_id": srcID,
+		"source": map[string]any{
+			"id": srcID, "name": srcName, "source_type": srcType, "endpoint_key": srcKey,
+		},
 		"status": status, "priority": prio, "match_mode": mm,
 		"destination_mode": dm, "conditions": json.RawMessage(conds),
 		"destination_refs": dests,

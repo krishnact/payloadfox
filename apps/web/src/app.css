@@ -1,25 +1,58 @@
-/* PayloadFox dashboard — signal-box world.
-   "Route anywhere" is a railway interlocking: levers route trains to
-   tracks the way routes send events to destinations. Brass instrument
-   plates on oxidized iron; red/amber/green are never decoration — they
-   are the same colors a block signal uses, reused for delivery status. */
+/* PayloadFox — telephone-exchange world.
+   The interface is a working number-block diagram: cream plant-drawing
+   paper, black keyline ink, red-pencil selected paths, blue-ink private
+   lines. Delivery status is stamped, not glowing: the same literal words
+   an operator wrote on a call-progress sheet (ANSWERED, BUSY, DEAD).
+   Old token names are kept as aliases so inherited pages repaint without
+   edits; new pages should use the semantic names. */
 
-/* Self-hosted fonts (SIL OFL 1.1 — see /fonts/OFL.txt). Variable wght
-   axis, latin + latin-ext subsets, served from static/fonts/. */
+/* Self-hosted fonts (SIL OFL 1.1 — see /fonts/OFL.txt). */
 @font-face {
-	font-family: 'Oxanium';
+	font-family: 'Oswald';
 	font-style: normal;
-	font-weight: 200 800;
+	font-weight: 200 700;
 	font-display: swap;
-	src: url('/fonts/oxanium-latin.woff2') format('woff2');
+	src: url('/fonts/oswald-latin.woff2') format('woff2');
 	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-	font-family: 'Oxanium';
+	font-family: 'Oswald';
 	font-style: normal;
-	font-weight: 200 800;
+	font-weight: 200 700;
 	font-display: swap;
-	src: url('/fonts/oxanium-latin-ext.woff2') format('woff2');
+	src: url('/fonts/oswald-latin-ext.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Courier Prime';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url('/fonts/courier-prime-400-latin.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Courier Prime';
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url('/fonts/courier-prime-400-latin-ext.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Courier Prime';
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url('/fonts/courier-prime-700-latin.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Courier Prime';
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url('/fonts/courier-prime-700-latin-ext.woff2') format('woff2');
 	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
@@ -56,38 +89,95 @@
 }
 
 :root {
-	/* oxidized iron ground */
-	--iron-0: #0b1110;
-	--iron-1: #121a18;
-	--iron-2: #192320;
-	--iron-3: #22302b;
-	--line: #2b3b35;
-	--line-strong: #3c524a;
+	/* diagram paper — the sheet the whole UI is drawn on */
+	--paper-0: #ece3cd; /* page ground */
+	--paper-1: #f6f0df; /* raised plate */
+	--paper-2: #e4dabf; /* recessed / stripe */
+	--paper-3: #d8cca9; /* well / chip */
+	--field: #fbf7ea; /* form fields: the whitest cut of paper */
+	--line: #cfc3a0; /* hairline on paper */
+	--line-strong: #a89a72;
 
-	/* enamel plate ink */
-	--ivory: #ece6d6;
-	--ivory-dim: #c9c2ac;
-	--muted: #8fa198;
+	/* keyline ink */
+	--ink: #1c1d1b;
+	--ink-dim: #45463f;
+	--muted: #5e5d52;
 
-	/* brass — carries most of the accent weight */
-	--brass: #c99645;
-	--brass-bright: #e3b563;
-	--brass-dim: #8a6a37;
+	/* pencil colors — red marks the selected path, blue the private line */
+	--red: #a83427;
+	--red-bright: #c23b2e;
+	--red-dim: #ecd4cd;
+	--blue: #2b5fa3;
+	--blue-dim: #d7e0ee;
 
-	/* signal lamps — status semantics, never decoration */
-	--signal-green: #4fae72;
-	--signal-green-dim: #2c4536;
-	--signal-amber: #e0a030;
-	--signal-amber-dim: #4a3a1c;
-	--signal-red: #d9564a;
-	--signal-red-dim: #4a2622;
+	/* stamped status — literal operator words, never glow */
+	--green: #276b43;
+	--green-dim: #d8e6d9;
+	--amber: #7d5a0d;
+	--amber-dim: #efe0bd;
+	--grey: #5e5d52;
+	--grey-dim: #e2dcc8;
 
-	--radius: 3px;
-	--radius-lg: 6px;
-	--font-display: 'Oxanium', ui-sans-serif, system-ui, sans-serif;
+	--radius: 2px;
+	--radius-lg: 4px;
+	--font-display: 'Oswald', 'Arial Narrow', ui-sans-serif, sans-serif;
 	--font-body: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+	--font-type: 'Courier Prime', 'Courier New', monospace;
 	--font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', monospace;
-	--shadow-plate: 0 1px 0 rgba(236, 230, 214, 0.04) inset, 0 1px 3px rgba(0, 0, 0, 0.5);
+	--shadow-plate: 0 1px 2px rgba(28, 29, 27, 0.1), 0 4px 14px rgba(28, 29, 27, 0.06);
+	--on-accent: #fbf7ea;
+	--grid-line: rgba(28, 29, 27, 0.035);
+
+	color-scheme: light;
+
+	/* legacy aliases — inherited pages repaint without edits */
+	--iron-0: var(--paper-0);
+	--iron-1: var(--paper-1);
+	--iron-2: var(--paper-2);
+	--iron-3: var(--paper-3);
+	--ivory: var(--ink);
+	--ivory-dim: var(--ink-dim);
+	--brass: var(--red);
+	--brass-bright: var(--red-bright);
+	--brass-dim: var(--line-strong);
+	--signal-green: var(--green);
+	--signal-green-dim: var(--green-dim);
+	--signal-amber: var(--amber);
+	--signal-amber-dim: var(--amber-dim);
+	--signal-red: var(--red);
+	--signal-red-dim: var(--red-dim);
+}
+
+
+/* Night exchange: same paper-cut world under a dark blueprint invert.
+   In this theme --ink is the light keyline/ink color and paper-* are the
+   dark grounds, so inverted tabs (ink plate, paper text) stay legible. */
+[data-theme='dark'] {
+	--paper-0: #131611;
+	--paper-1: #1b201a;
+	--paper-2: #242b22;
+	--paper-3: #2e372c;
+	--field: #0e120d;
+	--line: #384236;
+	--line-strong: #58664f;
+	--ink: #f0e9d8;
+	--ink-dim: #cfc8b7;
+	--muted: #a8a594;
+	--red: #f08d7d;
+	--red-bright: #e4604a;
+	--red-dim: #42241f;
+	--blue: #8abdf2;
+	--blue-dim: #1a2b41;
+	--green: #7bd49a;
+	--green-dim: #193220;
+	--amber: #e9bd6a;
+	--amber-dim: #3a2f17;
+	--grey: #c2c0ae;
+	--grey-dim: #2a2f28;
+	--shadow-plate: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.28);
+	--on-accent: #14160f;
+	--grid-line: rgba(240, 233, 216, 0.045);
+	color-scheme: dark;
 }
 
 * {
@@ -97,40 +187,59 @@
 html,
 body {
 	margin: 0;
-	background: var(--iron-0);
-	color: var(--ivory);
+	background: var(--paper-0);
+	color: var(--ink);
 	font-family: var(--font-body);
 	font-size: 15px;
 	line-height: 1.55;
-	background-image: radial-gradient(ellipse 1200px 600px at 20% -10%, rgba(201, 150, 69, 0.07), transparent 60%);
+	/* the number-block column grid, faint under everything */
+	background-image: repeating-linear-gradient(
+		90deg,
+		var(--grid-line) 0 1px,
+		transparent 1px 56px
+	);
+}
+
+::selection {
+	background: var(--red-dim);
+	color: var(--ink);
+}
+html {
+	caret-color: var(--red-bright);
+	scrollbar-color: var(--line-strong) var(--paper-2);
 }
 
 h1,
 h2,
 h3 {
 	font-family: var(--font-display);
-	font-weight: 700;
-	letter-spacing: 0.01em;
+	font-weight: 600;
+	letter-spacing: 0.005em;
 	margin: 0 0 8px;
-	color: var(--ivory);
+	color: var(--ink);
 }
 
 h1 {
-	font-size: 26px;
+	font-size: 27px;
+	text-transform: uppercase;
+	letter-spacing: 0.015em;
 }
 h2 {
 	font-size: 19px;
 }
 h3 {
-	font-size: 15px;
+	font-size: 14px;
 	text-transform: uppercase;
-	letter-spacing: 0.08em;
-	color: var(--brass-bright);
+	letter-spacing: 0.09em;
+	color: var(--red);
+	font-family: var(--font-type);
+	font-weight: 700;
 }
 
 a {
-	color: var(--brass-bright);
+	color: var(--blue);
 	text-decoration: none;
+	text-underline-offset: 3px;
 }
 a:hover {
 	text-decoration: underline;
@@ -140,7 +249,7 @@ p.lead {
 	color: var(--muted);
 	margin: 0 0 20px;
 	font-size: 15px;
-	max-width: 56ch;
+	max-width: 62ch;
 }
 
 code,
@@ -150,40 +259,46 @@ code,
 }
 
 code {
-	background: var(--iron-2);
+	background: var(--paper-3);
 	border: 1px solid var(--line);
 	padding: 1px 6px;
 	border-radius: var(--radius);
-	color: var(--brass-bright);
+	color: var(--ink);
 }
 
-/* ---------- kicker: the stenciled plate label above a heading ---------- */
-.kicker {
-	font-family: var(--font-display);
+/* ---------- plate caption: the typewriter label above a heading ---------- */
+.head-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px 18px;
+	flex-wrap: wrap;
+}
+.head-note {
+	font-family: var(--font-type);
 	font-size: 11px;
 	font-weight: 700;
-	letter-spacing: 0.16em;
+	letter-spacing: 0.12em;
 	text-transform: uppercase;
-	color: var(--brass);
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	margin-bottom: 10px;
+	color: var(--muted);
 }
-.kicker::before {
-	content: '';
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: var(--brass);
-	box-shadow: 0 0 6px var(--brass);
+.card-note {
+	position: absolute;
+	top: 18px;
+	right: 20px;
+}
+@media (max-width: 560px) {
+	.card-note {
+		display: none;
+	}
 }
 
-/* ---------- panels: instrument plates riveted to the iron ground ---------- */
+/* ---------- panels: drawing plates pinned to the sheet ---------- */
 .panel,
 .card {
-	background: linear-gradient(180deg, var(--iron-2), var(--iron-1));
-	border: 1px solid var(--line);
+	position: relative;
+	background: var(--paper-1);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--radius-lg);
 	box-shadow: var(--shadow-plate);
 	padding: 18px 20px;
@@ -192,20 +307,22 @@ code {
 .panel > strong,
 .card > strong {
 	display: block;
-	font-family: var(--font-display);
-	font-size: 13px;
-	letter-spacing: 0.04em;
+	font-family: var(--font-type);
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.1em;
 	text-transform: uppercase;
-	color: var(--brass-bright);
+	color: var(--ink);
 	margin-bottom: 10px;
 }
 
 /* ---------- forms ---------- */
 label {
 	display: block;
-	font-size: 12px;
+	font-family: var(--font-type);
+	font-size: 11px;
 	text-transform: uppercase;
-	letter-spacing: 0.06em;
+	letter-spacing: 0.08em;
 	color: var(--muted);
 	margin-bottom: 5px;
 }
@@ -217,31 +334,33 @@ input[type='number'],
 input[type='search'],
 textarea,
 select {
-	font: inherit;
-	font-size: 14px;
-	background: var(--iron-0);
-	color: var(--ivory);
+	font-family: var(--font-mono);
+	font-size: 13.5px;
+	background: var(--field);
+	color: var(--ink);
 	border: 1px solid var(--line-strong);
+	border-bottom-width: 2px;
 	border-radius: var(--radius);
 	padding: 9px 11px;
 	width: 100%;
-	transition: border-color 0.15s;
+	transition: border-color 0.12s;
 }
 input::placeholder,
 textarea::placeholder {
-	color: #5c6b64;
+	color: var(--muted);
+	opacity: 0.75;
 }
 input:focus,
 textarea:focus,
 select:focus {
 	outline: none;
-	border-color: var(--brass);
-	box-shadow: 0 0 0 2px rgba(201, 150, 69, 0.2);
+	border-color: var(--ink);
+	box-shadow: 0 0 0 3px var(--red-dim);
 }
 select {
 	appearance: none;
-	background-image: linear-gradient(45deg, transparent 50%, var(--brass) 50%),
-		linear-gradient(135deg, var(--brass) 50%, transparent 50%);
+	background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+		linear-gradient(135deg, var(--ink) 50%, transparent 50%);
 	background-position: calc(100% - 16px) center, calc(100% - 11px) center;
 	background-size: 5px 5px, 5px 5px;
 	background-repeat: no-repeat;
@@ -262,51 +381,71 @@ select {
 	flex: 1 1 160px;
 }
 
-/* ---------- buttons: a lever, thrown ---------- */
+/* ---------- buttons: the red pencil key ---------- */
 button,
 .btn {
-	font: inherit;
 	font-family: var(--font-display);
 	font-size: 13px;
-	font-weight: 700;
-	letter-spacing: 0.03em;
+	font-weight: 600;
+	letter-spacing: 0.05em;
 	text-transform: uppercase;
 	padding: 10px 16px;
 	border-radius: var(--radius);
-	border: 1px solid var(--brass);
-	background: linear-gradient(180deg, var(--brass-bright), var(--brass));
-	color: #1b1304;
+	border: 1.5px solid var(--ink);
+	background: var(--paper-1);
+	color: var(--ink);
 	cursor: pointer;
-	transition: filter 0.1s, transform 0.05s;
+	transition: background 0.12s, transform 0.05s, box-shadow 0.12s;
 }
 button:hover:not(:disabled),
 .btn:hover:not(:disabled) {
-	filter: brightness(1.08);
+	background: var(--paper-2);
 }
 button:active:not(:disabled),
 .btn:active:not(:disabled) {
 	transform: translateY(1px);
 }
+button:focus-visible,
+.btn:focus-visible {
+	outline: 2px solid var(--red-bright);
+	outline-offset: 2px;
+}
 button:disabled,
 .btn:disabled {
-	opacity: 0.4;
+	opacity: 0.45;
 	cursor: not-allowed;
+}
+/* the primary action is the only red pencil on the sheet */
+button.primary,
+.btn.primary {
+	background: var(--red-bright);
+	border-color: var(--ink);
+	color: var(--on-accent);
+}
+button.primary:hover:not(:disabled),
+.btn.primary:hover:not(:disabled) {
+	background: var(--red);
 }
 button.ghost,
 .btn.ghost {
 	background: transparent;
-	color: var(--brass-bright);
 	border-color: var(--line-strong);
+	color: var(--ink-dim);
 }
 button.ghost:hover,
 .btn.ghost:hover {
-	border-color: var(--brass);
+	border-color: var(--ink);
+	background: var(--paper-2);
 }
 button.danger,
 .btn.danger {
-	background: linear-gradient(180deg, #e2726a, var(--signal-red));
-	border-color: var(--signal-red);
-	color: #250b09;
+	background: transparent;
+	border-color: var(--red);
+	color: var(--red);
+}
+button.danger:hover:not(:disabled),
+.btn.danger:hover:not(:disabled) {
+	background: var(--red-dim);
 }
 button.small,
 .btn.small {
@@ -314,7 +453,7 @@ button.small,
 	font-size: 11px;
 }
 
-/* ---------- tables: the block-instrument register ---------- */
+/* ---------- tables: the toll register ---------- */
 table {
 	width: 100%;
 	border-collapse: collapse;
@@ -323,140 +462,276 @@ table {
 th {
 	text-align: left;
 	padding: 8px 12px;
-	font-family: var(--font-display);
+	font-family: var(--font-type);
 	font-size: 11px;
-	letter-spacing: 0.08em;
+	font-weight: 700;
+	letter-spacing: 0.1em;
 	text-transform: uppercase;
 	color: var(--muted);
-	border-bottom: 1px solid var(--line-strong);
+	border-bottom: 2px solid var(--ink);
 }
 td {
 	padding: 10px 12px;
 	border-bottom: 1px solid var(--line);
-	color: var(--ivory-dim);
+	color: var(--ink-dim);
 	vertical-align: middle;
+	font-variant-numeric: tabular-nums;
 }
 tbody tr:hover {
-	background: rgba(201, 150, 69, 0.05);
+	background: var(--paper-2);
 }
 
-/* ---------- signal lamps: status, not decoration ---------- */
+/* ---------- status stamps: literal operator words ---------- */
 .lamp {
 	display: inline-flex;
 	align-items: center;
 	gap: 7px;
-	font-family: var(--font-display);
+	font-family: var(--font-type);
 	font-size: 11px;
 	font-weight: 700;
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
-	padding: 4px 9px 4px 7px;
-	border-radius: 999px;
+	padding: 3px 8px;
+	border-radius: var(--radius);
+	border: 1.5px solid currentColor;
 }
 .lamp::before {
 	content: '';
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
+	width: 6px;
+	height: 6px;
+	background: currentColor;
 }
 .lamp.green {
-	color: var(--signal-green);
-	background: var(--signal-green-dim);
-}
-.lamp.green::before {
-	background: var(--signal-green);
-	box-shadow: 0 0 6px var(--signal-green);
+	color: var(--green);
+	background: var(--green-dim);
 }
 .lamp.amber {
-	color: var(--signal-amber);
-	background: var(--signal-amber-dim);
-}
-.lamp.amber::before {
-	background: var(--signal-amber);
-	box-shadow: 0 0 6px var(--signal-amber);
+	color: var(--amber);
+	background: var(--amber-dim);
 }
 .lamp.red {
-	color: var(--signal-red);
-	background: var(--signal-red-dim);
-}
-.lamp.red::before {
-	background: var(--signal-red);
-	box-shadow: 0 0 6px var(--signal-red);
+	color: var(--red);
+	background: var(--red-dim);
 }
 .lamp.grey {
-	color: var(--muted);
-	background: var(--iron-3);
-}
-.lamp.grey::before {
-	background: var(--muted);
+	color: var(--grey);
+	background: var(--grey-dim);
 }
 
 .status-ok {
-	color: var(--signal-green);
+	color: var(--green);
 	font-weight: 600;
 }
 .status-bad {
-	color: var(--signal-red);
+	color: var(--red);
 	font-weight: 600;
 }
 
-/* ---------- empty state ---------- */
+/* ---------- empty state: the unprinted sheet ---------- */
 .empty {
 	text-align: center;
 	padding: 48px 20px;
 	color: var(--muted);
-	border: 1px dashed var(--line-strong);
+	border: 1.5px dashed var(--line-strong);
 	border-radius: var(--radius-lg);
+	background: var(--paper-1);
 }
 .empty strong {
 	display: block;
-	color: var(--ivory-dim);
+	color: var(--ink);
 	font-family: var(--font-display);
+	text-transform: uppercase;
 	margin-bottom: 6px;
 }
 
-/* ---------- stat tiles ---------- */
+/* ---------- meter tiles ---------- */
 .stat-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-	gap: 12px;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: 14px;
 	margin-bottom: 20px;
+	counter-reset: stat;
 }
 .stat {
-	background: linear-gradient(180deg, var(--iron-2), var(--iron-1));
-	border: 1px solid var(--line);
-	border-radius: var(--radius-lg);
-	padding: 14px 16px;
-	box-shadow: var(--shadow-plate);
+	position: relative;
+	background: var(--paper-1);
+	border: 1px solid var(--line-strong);
+	border-radius: 0;
+	padding: 14px 16px 12px;
+	box-shadow: inset 0 3px 0 var(--ink), var(--shadow-plate);
+}
+.stat::before {
+	counter-increment: stat;
+	content: counter(stat, decimal-leading-zero);
+	position: absolute;
+	top: 9px;
+	right: 12px;
+	font-family: var(--font-mono);
+	font-size: 10px;
+	letter-spacing: 0.08em;
+	color: var(--muted);
 }
 .stat .n {
 	font-family: var(--font-display);
-	font-size: 28px;
-	font-weight: 700;
-	color: var(--brass-bright);
+	font-size: 32px;
+	font-weight: 600;
+	color: var(--ink);
 	line-height: 1.1;
+	font-variant-numeric: tabular-nums;
+	text-transform: uppercase;
 }
 .stat .label {
-	font-size: 11px;
+	font-family: var(--font-type);
+	font-size: 10.5px;
+	font-weight: 700;
 	text-transform: uppercase;
-	letter-spacing: 0.06em;
+	letter-spacing: 0.12em;
 	color: var(--muted);
-	margin-top: 4px;
+	margin-top: 6px;
 }
 
 .badge {
 	display: inline-block;
-	font-family: var(--font-mono);
+	font-family: var(--font-type);
 	font-size: 11px;
-	background: var(--iron-3);
+	font-weight: 700;
+	background: var(--paper-3);
 	border: 1px solid var(--line-strong);
 	padding: 2px 7px;
 	border-radius: var(--radius);
-	color: var(--ivory-dim);
+	color: var(--ink-dim);
 }
 
 hr {
 	border: none;
 	border-top: 1px solid var(--line);
 	margin: 20px 0;
+}
+
+
+/* ---------- shared page + interactive helpers ---------- */
+.page-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px 24px;
+	flex-wrap: wrap;
+	margin-bottom: 18px;
+}
+.page-head h1 {
+	margin-bottom: 4px;
+}
+.page-head .lead {
+	margin-bottom: 0;
+}
+.head-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+.toolbar {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+.toolbar .grow {
+	flex: 1 1 220px;
+	min-width: 180px;
+}
+.muted {
+	color: var(--muted);
+}
+.pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 8px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line-strong);
+	background: var(--paper-2);
+	font-family: var(--font-type);
+	font-size: 10.5px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--ink-dim);
+}
+.pill.red {
+	border-color: var(--red);
+	color: var(--red);
+	background: var(--red-dim);
+}
+.pill.blue {
+	border-color: var(--blue);
+	color: var(--blue);
+	background: var(--blue-dim);
+}
+.pill.green {
+	border-color: var(--green);
+	color: var(--green);
+	background: var(--green-dim);
+}
+.code-chip {
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	background: var(--paper-3);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	padding: 2px 6px;
+	color: var(--ink-dim);
+	word-break: break-all;
+}
+.kv-list {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 6px 14px;
+	font-size: 13px;
+}
+.kv-list dt {
+	font-family: var(--font-type);
+	font-size: 10.5px;
+	font-weight: 700;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--muted);
+	align-self: center;
+}
+.kv-list dd {
+	margin: 0;
+	color: var(--ink-dim);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+@keyframes pf-rise {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
 }

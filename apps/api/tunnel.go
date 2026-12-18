@@ -407,3 +407,36 @@ func bootstrapAgent(pool *pgxpool.Pool) http.HandlerFunc {
 		})
 	}
 }
+
+// listAllTunnelServices returns every service alias across the org's agents.
+// Used by the destination config form to pick a tunnel service by name.
+func listAllTunnelServices(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rows, err := pool.Query(r.Context(), `
+			SELECT s.id::text, s.agent_id::text, a.name, a.status,
+			       s.service_alias, s.target_address, s.target_protocol, s.status
+			FROM tunnel_services s
+			JOIN tunnel_agents a ON a.id = s.agent_id
+			JOIN projects p ON p.id = a.project_id
+			WHERE p.organization_id::text = $1
+			ORDER BY a.name, s.service_alias
+		`, orgID(r))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
+			return
+		}
+		defer rows.Close()
+		out := []map[string]any{}
+		for rows.Next() {
+			var id, agentID, agentName, agentStatus, alias, target, proto, status string
+			if err := rows.Scan(&id, &agentID, &agentName, &agentStatus, &alias, &target, &proto, &status); err != nil {
+				continue
+			}
+			out = append(out, map[string]any{
+				"id": id, "agent_id": agentID, "agent_name": agentName, "agent_status": agentStatus,
+				"service_alias": alias, "target_address": target, "target_protocol": proto, "status": status,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": out})
+	}
+}

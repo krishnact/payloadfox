@@ -6,8 +6,9 @@ import { env } from '$env/dynamic/public';
 import { activeEnvironmentId } from './session.js';
 
 // Configurable at runtime: set PUBLIC_API_URL for the deployed API origin.
-// Falls back to the local dev API.
-export const API_BASE = (env.PUBLIC_API_URL || 'http://127.0.0.1:8080').replace(/\/+$/, '');
+// Falls back to the local dev API (localhost, matching the dashboard host so
+// the SameSite=Lax session cookie is treated as same-site).
+export const API_BASE = (env.PUBLIC_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
 
 export async function api(path, { method = 'GET', body, env = true } = {}) {
 	const headers = { 'Content-Type': 'application/json' };
@@ -52,7 +53,10 @@ export const orgs = {
 		api('/v1/environments', { method: 'POST', body: { name, project_id: projectId } }),
 	listMembers: () => api('/v1/members'),
 	invite: (email, role) => api('/v1/invites', { method: 'POST', body: { email, role } }),
-	removeMember: (userId) => api(`/v1/members/${userId}`, { method: 'DELETE' })
+	removeMember: (userId) => api(`/v1/members/${userId}`, { method: 'DELETE' }),
+	emailSettings: () => api('/v1/settings/email'),
+	saveEmailSettings: (body) => api('/v1/settings/email', { method: 'PUT', body }),
+	testEmailSettings: () => api('/v1/settings/email/test', { method: 'POST' })
 };
 
 export const wf = {
@@ -93,7 +97,8 @@ export const inv = {
 	deleteRoute: (id) => api(`/v1/routes/${id}`, { method: 'DELETE' }),
 	enableRoute: (id) => api(`/v1/routes/${id}/enable`, { method: 'POST' }),
 	disableRoute: (id) => api(`/v1/routes/${id}/disable`, { method: 'POST' }),
-	testRoute: (id, payload) => api(`/v1/routes/${id}/test`, { method: 'POST', body: { payload } })
+	testRoute: (id, payload, event_type = '', subject = '') =>
+		api(`/v1/routes/${id}/test`, { method: 'POST', body: { payload, event_type, subject } })
 };
 
 export const obs = {
@@ -147,6 +152,7 @@ export const tunnels = {
 	listAgents: () => api('/v1/tunnels/agents', { env: false }),
 	getAgent: (id) => api(`/v1/tunnels/agents/${id}`),
 	revokeAgent: (id) => api(`/v1/tunnels/agents/${id}/revoke`, { method: 'POST' }),
+	listAllServices: () => api('/v1/tunnels/services', { env: false }),
 	listServices: (agentId) => api(`/v1/tunnels/agents/${agentId}/services`),
 	registerService: (agentId, body) =>
 		api(`/v1/tunnels/agents/${agentId}/services`, { method: 'POST', body }),

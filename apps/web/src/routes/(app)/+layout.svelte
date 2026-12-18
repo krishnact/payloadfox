@@ -15,34 +15,54 @@
 		clearSession
 	} from '$lib/session.js';
 	import { orgs } from '$lib/api.js';
+	import Icon from '$lib/components/Icon.svelte';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 
 	let checked = false;
 	let switching = false;
+	let mobileMenu = false;
+
+	// the sheet number printed in the top margin strip of the deck
+	$: pageSection = (() => {
+		const p = $page.url.pathname;
+		if (p === '/overview') return 'Sheet 01 · Overview';
+		if (p === '/sources') return 'Sheet 02 · Sources';
+		if (p === '/destinations') return 'Sheet 03 · Destinations';
+		if (p === '/routes') return 'Sheet 04 · Routes';
+		if (p.startsWith('/workflows')) return 'Sheet 05 · Workflows';
+		if (p === '/events') return 'Sheet 06 · Events & deliveries';
+		if (p === '/tunnels') return 'Sheet 07 · Tunnel agents';
+		if (p === '/api-keys') return 'Sheet 08 · API keys';
+		if (p === '/billing') return 'Sheet 09 · Billing & usage';
+		if (p === '/settings') return 'Sheet 10 · Settings';
+		return 'PayloadFox';
+	})();
+	$: activeEnvName = $environments.find((e) => e.ID === $activeEnvironmentId)?.Name ?? '—';
 
 	const nav = [
-		{ section: 'Signal', items: [{ href: '/overview', label: 'Overview' }] },
+		{ section: 'Signal', items: [{ href: '/overview', label: 'Overview', icon: 'overview' }] },
 		{
 			section: 'Inventory',
 			items: [
-				{ href: '/sources', label: 'Sources' },
-				{ href: '/destinations', label: 'Destinations' },
-				{ href: '/routes', label: 'Routes' },
-				{ href: '/workflows', label: 'Workflows' }
+				{ href: '/sources', label: 'Sources', icon: 'source' },
+				{ href: '/destinations', label: 'Destinations', icon: 'destination' },
+				{ href: '/routes', label: 'Routes', icon: 'route' },
+				{ href: '/workflows', label: 'Workflows', icon: 'workflow' }
 			]
 		},
 		{
 			section: 'Operate',
 			items: [
-				{ href: '/events', label: 'Events & deliveries' },
-				{ href: '/tunnels', label: 'Tunnel agents' }
+				{ href: '/events', label: 'Events & deliveries', icon: 'events' },
+				{ href: '/tunnels', label: 'Tunnel agents', icon: 'tunnel' }
 			]
 		},
 		{
 			section: 'Account',
 			items: [
-				{ href: '/api-keys', label: 'API keys' },
-				{ href: '/billing', label: 'Billing & usage' },
-				{ href: '/settings', label: 'Settings' }
+				{ href: '/api-keys', label: 'API keys', icon: 'key' },
+				{ href: '/billing', label: 'Billing & usage', icon: 'billing' },
+				{ href: '/settings', label: 'Settings', icon: 'settings' }
 			]
 		}
 	];
@@ -92,11 +112,22 @@
 {#if checked}
 	<div class="shell">
 		<aside class="rail">
-			<a href="/overview" class="rail-brand">
-				<span class="brand-mark" aria-hidden="true"></span>
-				PayloadFox
-			</a>
+			<div class="rail-top">
+				<a href="/overview" class="rail-brand">
+					<span class="brand-mark" aria-hidden="true"></span>
+					PayloadFox
+				</a>
+				<button
+					type="button"
+					class="rail-toggle ghost small"
+					aria-expanded={mobileMenu}
+					on:click={() => (mobileMenu = !mobileMenu)}
+				>
+					<Icon name={mobileMenu ? 'close' : 'overview'} size={13} /> {mobileMenu ? 'Close' : 'Menu'}
+				</button>
+			</div>
 
+			<div class="rail-body" class:open={mobileMenu}>
 			<div class="rail-switcher">
 				<label for="org-switch">Organization</label>
 				{#if $organizations.length > 1}
@@ -132,7 +163,10 @@
 					<div class="rail-group">
 						<h3>{group.section}</h3>
 						{#each group.items as item}
-							<a href={item.href} class:active={$page.url.pathname === item.href}>{item.label}</a>
+							<a href={item.href} on:click={() => (mobileMenu = false)} class:active={$page.url.pathname === item.href || ($page.url.pathname.startsWith(item.href + '/'))}>
+								<Icon name={item.icon} size={15} />
+								<span>{item.label}</span>
+							</a>
 						{/each}
 					</div>
 				{/each}
@@ -145,10 +179,20 @@
 				</div>
 				<button class="ghost small" on:click={doLogout}>Log out</button>
 			</div>
+			</div>
 		</aside>
-		<main class="deck">
-			<slot />
-		</main>
+		<div class="deck-wrap">
+			<header class="deck-strip">
+				<span>{pageSection}</span>
+				<div class="strip-right">
+					<ThemeToggle compact />
+					<span class="env-tag">● {activeEnvName}</span>
+				</div>
+			</header>
+			<main class="deck">
+				<slot />
+			</main>
+		</div>
 	</div>
 {/if}
 
@@ -159,31 +203,52 @@
 		min-height: 100vh;
 	}
 	.rail {
-		background: linear-gradient(180deg, var(--iron-1), var(--iron-0));
-		border-right: 1px solid var(--line);
+		background: var(--paper-1);
+		border-right: 2px solid var(--ink);
 		display: flex;
 		flex-direction: column;
 		padding: 18px 16px;
 		gap: 18px;
+	}
+	.rail-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.rail-toggle {
+		display: none;
+		align-items: center;
+		gap: 5px;
+		white-space: nowrap;
+	}
+	.rail-body {
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
+		flex: 1;
+		min-height: 0;
 	}
 	.rail-brand {
 		display: inline-flex;
 		align-items: center;
 		gap: 9px;
 		font-family: var(--font-display);
-		font-weight: 800;
-		font-size: 16px;
-		color: var(--ivory);
+		font-weight: 600;
+		font-size: 17px;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: var(--ink);
 	}
 	.rail-brand:hover {
 		text-decoration: none;
 	}
 	.brand-mark {
-		width: 11px;
-		height: 11px;
+		width: 12px;
+		height: 12px;
 		border-radius: 50%;
-		background: radial-gradient(circle at 35% 30%, var(--signal-amber), var(--signal-red) 70%);
-		box-shadow: 0 0 8px var(--signal-amber);
+		border: 2px solid var(--ink);
+		background: var(--red-bright);
 		flex-shrink: 0;
 	}
 	.rail-switcher label {
@@ -195,7 +260,7 @@
 	}
 	.static-value {
 		font-size: 13px;
-		color: var(--ivory-dim);
+		color: var(--ink-dim);
 		padding: 7px 0 2px;
 	}
 	.static-value.muted {
@@ -214,43 +279,98 @@
 		padding-left: 10px;
 	}
 	.rail-group a {
-		display: block;
+		display: flex;
+		align-items: center;
+		gap: 9px;
 		padding: 7px 10px;
 		border-radius: var(--radius);
 		font-size: 13.5px;
-		color: var(--ivory-dim);
-		border-left: 2px solid transparent;
+		color: var(--ink-dim);
+		transition: background 0.14s, color 0.14s, transform 0.14s;
 	}
 	.rail-group a:hover {
-		background: var(--iron-2);
-		color: var(--ivory);
+		background: var(--paper-2);
+		color: var(--ink);
 		text-decoration: none;
+		transform: translateX(2px);
 	}
+	/* active line: the selected trunk — ink plate, red mark */
 	.rail-group a.active {
-		background: var(--iron-2);
-		border-left-color: var(--brass);
-		color: var(--brass-bright);
+		background: var(--ink);
+		color: var(--paper-1);
+		box-shadow: inset 3px 0 0 var(--red-bright);
+	}
+	.rail-group a.active :global(.icon) {
+		color: var(--red-bright);
 	}
 	.rail-foot {
-		border-top: 1px solid var(--line);
+		border-top: 2px solid var(--ink);
 		padding-top: 12px;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
+		gap: 10px;
+	}
+	.who {
+		min-width: 0;
+		flex: 1;
 	}
 	.who .name {
 		font-size: 13px;
-		color: var(--ivory-dim);
+		color: var(--ink-dim);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.who .email {
 		font-size: 11px;
 		color: var(--muted);
+		display: block;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.rail-foot :global(button) {
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	.deck-wrap {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.deck-strip {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 9px clamp(20px, 3vw, 44px);
+		border-bottom: 1.5px solid var(--ink);
+		background: var(--paper-2);
+		font-family: var(--font-type);
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: var(--ink-dim);
+		position: sticky;
+		top: 0;
+		z-index: 20;
+	}
+	.strip-right {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		flex-shrink: 0;
+	}
+	.deck-strip .env-tag {
+		color: var(--red);
+		white-space: nowrap;
 	}
 	.deck {
 		padding: 28px clamp(20px, 3vw, 44px);
-		max-width: 1080px;
 		width: 100%;
+		min-width: 0;
 	}
 	@media (max-width: 860px) {
 		.shell {
@@ -258,7 +378,27 @@
 		}
 		.rail {
 			border-right: none;
-			border-bottom: 1px solid var(--line);
+			border-bottom: 2px solid var(--ink);
+			padding: 12px 14px;
+			gap: 10px;
+		}
+		.rail-toggle {
+			display: inline-flex;
+		}
+		.rail-body {
+			display: none;
+		}
+		.rail-body.open {
+			display: flex;
+			gap: 12px;
+			padding-top: 4px;
+		}
+		.rail-nav {
+			flex: initial;
+			overflow: visible;
+		}
+		.rail-foot {
+			margin-top: 4px;
 		}
 	}
 </style>

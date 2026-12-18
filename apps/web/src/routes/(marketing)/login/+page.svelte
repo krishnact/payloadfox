@@ -28,7 +28,7 @@
 
 <section class="auth">
 	<div class="auth-card panel">
-		<div class="kicker">{t('login.kicker')}</div>
+		<span class="head-note card-note">{t('login.kicker')}</span>
 		<h1>{t('login.title')}</h1>
 		<p class="lead">{t('login.lead')}</p>
 		<form on:submit|preventDefault={submit}>
@@ -47,7 +47,7 @@
 				/>
 			</div>
 			{#if error}<p class="status-bad">{error}</p>{/if}
-			<button type="submit" disabled={busy} style="width: 100%">{busy ? t('login.busy') : t('login.submit')}</button>
+			<button type="submit" class="primary" disabled={busy} style="width: 100%">{busy ? t('login.busy') : t('login.submit')}</button>
 		</form>
 		<p class="switch">{t('login.switch')} <a href="/signup">{t('login.switch_link')}</a></p>
 	</div>

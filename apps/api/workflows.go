@@ -100,9 +100,16 @@ func getWorkflow(pool *pgxpool.Pool) http.HandlerFunc {
 				WHERE workflow_id = $1::uuid AND version = $2
 			`, wid, *active).Scan(&def, &ver)
 		}
+		var latestDef json.RawMessage
+		var latestVer *int
+		_ = pool.QueryRow(r.Context(), `
+			SELECT definition, version FROM workflow_versions
+			WHERE workflow_id = $1::uuid ORDER BY version DESC LIMIT 1
+		`, wid).Scan(&latestDef, &latestVer)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"id": wid, "name": name, "status": status,
 			"active_version": active, "active_definition": def,
+			"latest_version": latestVer, "latest_definition": latestDef,
 		})
 	}
 }
@@ -234,10 +241,12 @@ func publishVersion(pool *pgxpool.Pool, rollback bool) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "publish failed"})
 			return
 		}
-		var destIDs []string
-		for _, s := range def.Steps {
-			if s.Type == "deliver" {
-				destIDs = append(destIDs, s.Destination)
+		seenDest := map[string]bool{}
+		destIDs := []string{}
+		for _, d := range workflow.CollectDestinations(def) {
+			if !seenDest[d] {
+				seenDest[d] = true
+				destIDs = append(destIDs, d)
 			}
 		}
 		if len(destIDs) > 0 {

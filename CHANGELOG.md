@@ -8,6 +8,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Any-method webhook ingress (GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS) with
+  optional per-source `allowed_methods`, query/form/plain-text body fallback,
+  and enforced source `auth_config` (shared header secret, Bearer, Basic).
+- Source config presets in the dashboard for Midtrans (`signature_key` SHA512,
+  no header auth), open webhooks, and HMAC-signed webhooks.
+- Interactive destination product picker and per-connector configuration forms
+  (all 17 types) with headers, auth, retry, timeout, transform editor, and
+  real test sends; tunnel destinations can now be created from the API/UI.
+- Graph workflow builder: node/edge DAG execution (fan-out, fan-in, switch
+  branches, filters, transforms, delays), drag-and-drop canvas with port
+  connections, interactive node inspector, and legacy linear step support.
+- Live routing board on Overview (sources → routes → destinations with hosts,
+  expandable nodes and configure links) and searchable source/destination
+  pickers with drag-to-reorder on Routes.
+- Per-organization SMTP settings (`GET/PUT /v1/settings/email`,
+  `POST /v1/settings/email/test`) and invite emails through that SMTP with
+  shareable-link fallback.
+- Tunnel agent install commands (dedicated `payloadfox-agent` image,
+  `Dockerfile.agent`, release workflow publish) and `GET /v1/tunnels/services`.
+- Light/dark theme toggle, full-width dashboard layout, icon set for all
+  connectors/sources/workflow nodes, and mobile navigation menu.
+- Cloud deployment wiring for Stripe/Doku/metrics secrets in compose + Swarm
+  manifests, migrations `000013` and `000014`.
+
 - `sqs` destination connector: SigV4-signed SendMessage via the Query API
   (shared signer extracted from `s3`), FIFO attributes, LocalStack endpoint
   override; migrations 000011.

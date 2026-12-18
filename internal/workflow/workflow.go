@@ -24,11 +24,20 @@ type DB interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// Definition is a parsed workflow version.
+// Definition is a parsed workflow version. It has two shapes:
+//   - legacy linear: trigger + ordered Steps (including nested switch branches)
+//   - graph: trigger + Nodes + Edges (n8n-style DAG: fan-out, fan-in, branches)
+//
+// Exactly one of Steps or Nodes is used; Nodes takes precedence when present.
 type Definition struct {
-	Trigger Trigger `json:"trigger"`
-	Steps   []Step  `json:"steps"`
+	Trigger Trigger     `json:"trigger"`
+	Steps   []Step      `json:"steps,omitempty"`
+	Nodes   []GraphNode `json:"nodes,omitempty"`
+	Edges   []GraphEdge `json:"edges,omitempty"`
 }
+
+// IsGraph reports whether the definition uses the node/edge graph shape.
+func (d Definition) IsGraph() bool { return len(d.Nodes) > 0 }
 
 // Trigger selects events: optional source (uuid, public key, or endpoint key;
 // empty matches any source) plus routing conditions over the event.
@@ -74,6 +83,12 @@ func Parse(raw []byte) (Definition, error) {
 // Validate returns human-readable problems; empty means the definition is
 // runnable. Validation is also enforced at draft-save time by the API.
 func Validate(d Definition) []string {
+	if len(d.Nodes) > 0 {
+		if len(d.Steps) > 0 {
+			return []string{"definition cannot mix steps and nodes"}
+		}
+		return validateGraph(d)
+	}
 	var errs []string
 	if len(d.Steps) == 0 {
 		errs = append(errs, "workflow needs at least one step")
@@ -209,9 +224,12 @@ type ExecParams struct {
 
 // execState is the resumable progress of one execution.
 type execState struct {
-	Working map[string]any
-	Traces  []StepTrace
-	Next    int
+	Working    map[string]any
+	Traces     []StepTrace
+	Next       int
+	Done       map[string]bool
+	Active     map[string]bool
+	EdgeActive map[string]bool
 }
 
 // eventSnap is the trigger-time event snapshot stored with the execution so
@@ -232,6 +250,9 @@ func Execute(ctx context.Context, db DB, def Definition, p ExecParams) (execID s
 	if err != nil {
 		return "", false, err
 	}
+	if def.IsGraph() {
+		return executeGraph(ctx, db, def, p)
+	}
 	st := &execState{Working: working}
 	ev := eventSnap{Type: p.EventType, Subject: p.Subject, SourceKey: p.SourceKey}
 	err = db.QueryRow(ctx, `
@@ -242,7 +263,8 @@ func Execute(ctx context.Context, db DB, def Definition, p ExecParams) (execID s
 	if err != nil {
 		return "", false, fmt.Errorf("execution record: %w", err)
 	}
-	outcome, err := runSteps(ctx, db, def, execID, ev, p.EventID, st, p.ResolveDest)
+	var outcome string
+	outcome, err = runSteps(ctx, db, def, execID, ev, p.EventID, st, p.ResolveDest)
 	if err != nil {
 		return "", false, err
 	}
@@ -270,10 +292,13 @@ func ResumeExecution(ctx context.Context, db DB, execID string, resolveDest func
 		return err
 	}
 	var snap struct {
-		Steps   []StepTrace    `json:"steps"`
-		Working map[string]any `json:"working"`
-		Next    int            `json:"next"`
-		Event   eventSnap      `json:"event"`
+		Steps      []StepTrace     `json:"steps"`
+		Working    map[string]any  `json:"working"`
+		Next       int             `json:"next"`
+		Event      eventSnap       `json:"event"`
+		Done       map[string]bool `json:"done"`
+		Active     map[string]bool `json:"active"`
+		EdgeActive map[string]bool `json:"edge_active"`
 	}
 	if err := json.Unmarshal([]byte(ctxRaw), &snap); err != nil {
 		return fmt.Errorf("resume state: %w", err)
@@ -282,7 +307,14 @@ func ResumeExecution(ctx context.Context, db DB, execID string, resolveDest func
 	if err := db.QueryRow(ctx, `SELECT event_id::text FROM workflow_executions WHERE id = $1::uuid`, execID).Scan(&eventID); err != nil {
 		return err
 	}
-	st := &execState{Working: snap.Working, Traces: snap.Steps, Next: snap.Next}
+	st := &execState{
+		Working: snap.Working, Traces: snap.Steps, Next: snap.Next,
+		Done: snap.Done, Active: snap.Active, EdgeActive: snap.EdgeActive,
+	}
+	if def.IsGraph() {
+		_, err = runGraph(ctx, db, def, execID, snap.Event, eventID, st, resolveDest)
+		return err
+	}
 	_, err = runSteps(ctx, db, def, execID, snap.Event, eventID, st, resolveDest)
 	return err
 }
@@ -435,6 +467,7 @@ func (r *runner) execStep(s *Step, top bool) (stepAction, error) {
 func persist(ctx context.Context, db DB, execID, status string, resumeAt *time.Time, ev eventSnap, st *execState) error {
 	tb, _ := json.Marshal(map[string]any{
 		"steps": st.Traces, "working": st.Working, "next": st.Next, "event": ev,
+		"done": st.Done, "active": st.Active, "edge_active": st.EdgeActive,
 	})
 	var ra any
 	if resumeAt != nil {
@@ -452,6 +485,7 @@ func persist(ctx context.Context, db DB, execID, status string, resumeAt *time.T
 func snapshot(ev eventSnap, st *execState) string {
 	b, _ := json.Marshal(map[string]any{
 		"steps": st.Traces, "working": st.Working, "next": st.Next, "event": ev,
+		"done": st.Done, "active": st.Active, "edge_active": st.EdgeActive,
 	})
 	return string(b)
 }
@@ -483,6 +517,13 @@ func DryRun(def Definition, raw []byte, eventType, subject, sourceKey string) (m
 	working, ok := doc.(map[string]any)
 	if !ok {
 		return false, nil, nil, fmt.Errorf("payload must be a JSON object")
+	}
+	if def.IsGraph() {
+		w2, d2, derr := dryGraph(def, working, eventType, subject, sourceKey)
+		if derr != nil {
+			return true, nil, nil, derr
+		}
+		return true, mustJSON(w2), d2, nil
 	}
 	w2, d2, derr := drySteps(working, def.Steps, eventType, subject, sourceKey, dests)
 	if derr != nil {

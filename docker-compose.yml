@@ -94,6 +94,10 @@ services:
       TUNNEL_CA_DIR: /pfdata/tunnel-ca
       TUNNEL_PUBLIC_ADDR: ${TUNNEL_PUBLIC_ADDR:-localhost:8443}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      DOKU_MERCHANT_CODE: ${DOKU_MERCHANT_CODE:-}
+      DOKU_SECRET_KEY: ${DOKU_SECRET_KEY:-}
+      PF_METRICS_TOKEN: ${PF_METRICS_TOKEN:-}
     volumes:
       - pf-data:/pfdata
     ports:

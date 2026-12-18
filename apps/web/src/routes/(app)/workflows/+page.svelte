@@ -55,7 +55,7 @@
 					<td>{w.name}</td>
 					<td><span class="lamp {w.status === 'published' ? 'green' : 'amber'}">{w.status}</span></td>
 					<td class="mono">{w.active_version ?? '—'}</td>
-					<td><a href={`/workflows/${w.id}`}>Open builder →</a></td>
+					<td><a class="open-link" href={`/workflows/${w.id}`}>Open builder →</a></td>
 				</tr>
 			{/each}
 		</tbody>
@@ -72,5 +72,21 @@
 	}
 	.row input {
 		flex: 1;
+	}
+	.open-link {
+		font-family: var(--font-type);
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--red);
+		white-space: nowrap;
+		text-decoration: underline;
+		text-decoration-color: var(--line-strong);
+		text-underline-offset: 3px;
+	}
+	.open-link:hover {
+		color: var(--red-bright);
+		text-decoration-color: var(--red-bright);
 	}
 </style>

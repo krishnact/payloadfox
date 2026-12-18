@@ -2,8 +2,15 @@ version: "3.8"
 
 # Docker Swarm stack: core event gateway + infra + dashboard.
 # Prereqs on the swarm:
-#   docker secret create database_url ...          # postgres DSN
+#   docker secret create database_url ...          # external Postgres DSN
 #   docker secret create minio_root_password ...
+#   docker secret create stripe_webhook_secret ... # Stripe webhook signing secret
+#   docker secret create stripe_secret_key ...     # Stripe secret API key (cloud checkout)
+#   docker secret create doku_secret_key ...       # Doku secret key (cloud checkout, IDR)
+#   docker secret create pf_metrics_token ...      # Prometheus /metrics bearer token
+#   export DOKU_MERCHANT_CODE=... in the stack environment for Doku checkout
+#   run migrations before rolling api/worker (`make migrate-up` or a one-shot
+#   psql job); this stack intentionally uses an external managed Postgres.
 #   a named volume "pf-tunnel-ca" mounted on api+worker (shared tunnel CA)
 # Traefik (or any LB) fronts api (:8080), web (:3000) and the tunnel gateway
 # (:8443, TLS passthrough not needed â€” the gateway terminates mTLS itself).
@@ -38,9 +45,16 @@ services:
       TUNNEL_CA_DIR: /pfca/tunnel-ca
       TUNNEL_PUBLIC_ADDR: ${TUNNEL_PUBLIC_ADDR:?set host:port agents dial}
       STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
+      STRIPE_SECRET_KEY_FILE: /run/secrets/stripe_secret_key
+      DOKU_MERCHANT_CODE: ${DOKU_MERCHANT_CODE:-}
+      DOKU_SECRET_KEY_FILE: /run/secrets/doku_secret_key
+      PF_METRICS_TOKEN_FILE: /run/secrets/pf_metrics_token
     secrets:
       - database_url
       - stripe_webhook_secret
+      - stripe_secret_key
+      - doku_secret_key
+      - pf_metrics_token
     volumes: [pf-tunnel-ca:/pfca]
     ports: ["8080:8080"]
     networks: [pf]
@@ -97,6 +111,12 @@ secrets:
   minio_root_password:
     external: true
   stripe_webhook_secret:
+    external: true
+  stripe_secret_key:
+    external: true
+  doku_secret_key:
+    external: true
+  pf_metrics_token:
     external: true
 
 volumes:

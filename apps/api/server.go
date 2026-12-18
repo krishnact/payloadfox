@@ -38,7 +38,7 @@ func newServer(cfg config.Config, pool *pgxpool.Pool) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
-	mux.HandleFunc("POST /v1/sources/{key}/events", ingestHandler(pool))
+	mux.HandleFunc("/v1/sources/{key}/events", ingestHandler(pool))
 	mux.Handle("GET /v1/sources", auth.Middleware(pool, http.HandlerFunc(listSources(pool))))
 	mgmt := func(h http.HandlerFunc) http.Handler { return auth.Middleware(pool, h) }
 	mux.Handle("GET /v1/events", mgmt(listEvents(pool)))
@@ -83,6 +83,7 @@ func newServer(cfg config.Config, pool *pgxpool.Pool) http.Handler {
 	mux.Handle("GET /v1/tunnels/agents", mgmt(listAgents(pool)))
 	mux.Handle("GET /v1/tunnels/agents/{agent_id}", mgmt(getAgent(pool)))
 	mux.Handle("POST /v1/tunnels/agents/{agent_id}/revoke", mgmt(revokeAgent(pool)))
+	mux.Handle("GET /v1/tunnels/services", mgmt(listAllTunnelServices(pool)))
 	mux.Handle("POST /v1/tunnels/agents/{agent_id}/services", mgmt(registerService(pool)))
 	mux.Handle("GET /v1/tunnels/agents/{agent_id}/services", mgmt(listServices(pool)))
 	mux.Handle("DELETE /v1/tunnels/agents/{agent_id}/services/{service_id}", mgmt(deleteService(pool)))
@@ -118,6 +119,9 @@ func newServer(cfg config.Config, pool *pgxpool.Pool) http.Handler {
 	mux.Handle("GET /v1/environments", mgmt(listEnvironments(pool)))
 	mux.Handle("POST /v1/environments", mgmt(createEnvironment(pool)))
 	mux.Handle("GET /v1/members", mgmt(listMembers(pool)))
+	mux.Handle("GET /v1/settings/email", mgmt(getEmailSettings(pool)))
+	mux.Handle("PUT /v1/settings/email", mgmt(putEmailSettings(pool)))
+	mux.Handle("POST /v1/settings/email/test", mgmt(testEmailSettings(pool)))
 	mux.Handle("POST /v1/invites", mgmt(createInvite(pool)))
 	mux.Handle("DELETE /v1/members/{user_id}", mgmt(revokeMember(pool)))
 
@@ -142,9 +146,9 @@ func withCORS(allowed []string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
-		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-PayloadFox-Environment")
+		if r.Method == http.MethodOptions && r.Header.Get("Origin") != "" {
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-PayloadFox-Environment, X-PayloadFox-Event-Type, Idempotency-Key")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

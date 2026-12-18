@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/stacklab-cs/payloadfox/internal/auth"
+	"github.com/stacklab-cs/payloadfox/internal/mailer"
 	"github.com/stacklab-cs/payloadfox/internal/tenant"
 )
 
@@ -93,8 +95,28 @@ func createInvite(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not create invite"})
 			return
 		}
+		base := dashboardBase()
+		if base == "" {
+			base = publicBase(r)
+		}
+		inviteURL := base + "/accept-invite?token=" + raw
+		emailSent := false
+		emailErr := ""
+		if cfg, orgName, err := loadSMTPConfig(r, pool); err == nil && cfg.Configured() {
+			subject := fmt.Sprintf("You're invited to %s on PayloadFox", orgName)
+			body := fmt.Sprintf(
+				"You have been invited to join %s on PayloadFox as %s.\n\nAccept the invite (expires in 7 days):\n%s\n\nIf you were not expecting this, you can ignore this email.\n",
+				orgName, in.Role, inviteURL,
+			)
+			if err := mailer.Send(r.Context(), cfg, []string{in.Email}, subject, body); err != nil {
+				emailErr = err.Error()
+			} else {
+				emailSent = true
+			}
+		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"id": id, "email": in.Email, "role": in.Role, "invite_token": raw,
+			"invite_url": inviteURL, "email_sent": emailSent, "email_error": emailErr,
 		})
 	}
 }

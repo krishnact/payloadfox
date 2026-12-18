@@ -2,6 +2,7 @@
 	import { page } from '$app/stores';
 	import { invalidateAll } from '$app/navigation';
 	import { makeT, locales } from '$lib/i18n/index.js';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 
 	let { data, children } = $props();
 	let t = $derived(makeT(data.locale));
@@ -14,13 +15,14 @@
 	}
 </script>
 
-<div class="marketing">
-	<header class="m-top">
+<div class="sheet">
+	<header class="margin-top">
 		<a href="/" class="brand">
 			<span class="brand-mark" aria-hidden="true"></span>
 			PayloadFox
 		</a>
 		<nav>
+			<ThemeToggle compact />
 			<span class="lang" role="group" aria-label={t('nav.language')}>
 				{#each locales as code}
 					<button
@@ -31,60 +33,71 @@
 					>
 				{/each}
 			</span>
-			{#if $page.url.pathname !== '/login'}<a href="/login">{t('nav.login')}</a>{/if}
-			{#if $page.url.pathname !== '/signup'}<a class="btn small" href="/signup">{t('nav.get_started')}</a>{/if}
+			{#if $page.url.pathname !== '/login'}<a class="nav-link" href="/login">{t('nav.login')}</a>{/if}
+			{#if $page.url.pathname !== '/signup'}<a class="btn primary small" href="/signup">{t('nav.get_started')}</a>{/if}
 		</nav>
 	</header>
 	{@render children()}
-	<footer class="m-foot">
+	<footer class="margin-foot">
 		<span>{t('footer.tagline')}</span>
-		<span class="mono">© {new Date().getFullYear()}</span>
+		<span class="type">© {new Date().getFullYear()} · EXCHANGE 7742</span>
 	</footer>
 </div>
 
 <style>
-	.marketing {
+	.sheet {
 		min-height: 100vh;
 		display: flex;
 		flex-direction: column;
+		/* the print margin of the drawing sheet */
+		border: 1px solid var(--line-strong);
+		margin: 10px;
+		background: var(--paper-0);
 	}
-	.m-top {
+	.margin-top {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 20px clamp(20px, 5vw, 64px);
-		border-bottom: 1px solid var(--line);
+		gap: 16px;
+		padding: 16px clamp(20px, 5vw, 56px);
+		border-bottom: 2px solid var(--ink);
 	}
 	.brand {
 		display: inline-flex;
 		align-items: center;
 		gap: 10px;
 		font-family: var(--font-display);
-		font-weight: 800;
-		font-size: 18px;
-		color: var(--ivory);
-		letter-spacing: 0.01em;
+		font-weight: 600;
+		font-size: 19px;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--ink);
 	}
 	.brand:hover {
 		text-decoration: none;
 	}
 	.brand-mark {
-		width: 14px;
-		height: 14px;
+		width: 13px;
+		height: 13px;
 		border-radius: 50%;
-		background: radial-gradient(circle at 35% 30%, var(--signal-amber), var(--signal-red) 70%);
-		box-shadow: 0 0 10px var(--signal-amber);
+		border: 2px solid var(--ink);
+		background: var(--red-bright);
 	}
-	.m-top nav {
+	.margin-top nav {
 		display: flex;
 		align-items: center;
-		gap: 18px;
+		gap: 16px;
 	}
-	.m-top nav a:not(.btn) {
-		color: var(--muted);
+	.nav-link {
+		font-family: var(--font-type);
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--ink-dim);
 	}
-	.m-top nav a:not(.btn):hover {
-		color: var(--brass-bright);
+	.nav-link:hover {
+		color: var(--red);
 	}
 	.lang {
 		display: inline-flex;
@@ -92,16 +105,16 @@
 		border: 1px solid var(--line-strong);
 		border-radius: var(--radius);
 		padding: 2px;
-		margin-right: 6px;
+		background: var(--paper-1);
 	}
 	.lang-btn {
-		font: inherit;
+		font-family: var(--font-type);
 		font-size: 11px;
 		font-weight: 700;
-		letter-spacing: 0.04em;
-		padding: 4px 8px;
+		letter-spacing: 0.06em;
+		padding: 3px 8px;
 		border: none;
-		border-radius: calc(var(--radius) - 3px);
+		border-radius: var(--radius);
 		background: transparent;
 		color: var(--muted);
 		cursor: pointer;
@@ -110,16 +123,54 @@
 		cursor: default;
 	}
 	.lang-btn.active {
-		background: var(--iron-2);
-		color: var(--brass-bright);
+		background: var(--ink);
+		color: var(--paper-1);
 	}
-	.m-foot {
+	.margin-foot {
 		margin-top: auto;
-		padding: 24px clamp(20px, 5vw, 64px);
-		border-top: 1px solid var(--line);
+		padding: 20px clamp(20px, 5vw, 56px);
+		border-top: 2px solid var(--ink);
 		display: flex;
 		justify-content: space-between;
+		gap: 12px;
+		flex-wrap: wrap;
 		color: var(--muted);
-		font-size: 12px;
+		font-size: 12.5px;
+	}
+	.type {
+		font-family: var(--font-type);
+		font-size: 11px;
+		letter-spacing: 0.1em;
+	}
+	@media (max-width: 640px) {
+		.margin-top {
+			padding: 12px 14px;
+			gap: 8px;
+		}
+		.nav-link {
+			font-size: 10.5px;
+			padding: 7px 8px;
+			border: 1.5px solid var(--ink);
+			border-radius: var(--radius);
+			background: var(--paper-1);
+			color: var(--ink);
+		}
+		.brand {
+			font-size: 16px;
+			gap: 7px;
+		}
+		.margin-top nav {
+			gap: 6px;
+		}
+		.brand {
+			font-size: 16px;
+			gap: 7px;
+		}
+		.margin-top nav :global(.btn.primary.small) {
+			display: none;
+		}
+		.margin-foot {
+			padding: 16px 14px;
+		}
 	}
 </style>

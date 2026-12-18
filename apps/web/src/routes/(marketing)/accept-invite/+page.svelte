@@ -28,7 +28,7 @@
 
 <section class="auth">
 	<div class="auth-card panel">
-		<div class="kicker">{t('accept_invite.kicker')}</div>
+		<span class="head-note card-note">{t('accept_invite.kicker')}</span>
 		<h1>{t('accept_invite.title')}</h1>
 		<p class="lead">{t('accept_invite.lead')}</p>
 		<form on:submit|preventDefault={submit}>
@@ -45,7 +45,7 @@
 				<input id="password" type="password" bind:value={password} minlength="8" autocomplete="new-password" />
 			</div>
 			{#if error}<p class="status-bad">{error}</p>{/if}
-			<button type="submit" disabled={busy} style="width: 100%">{busy ? t('accept_invite.busy') : t('accept_invite.submit')}</button>
+			<button type="submit" class="primary" disabled={busy} style="width: 100%">{busy ? t('accept_invite.busy') : t('accept_invite.submit')}</button>
 		</form>
 	</div>
 </section>

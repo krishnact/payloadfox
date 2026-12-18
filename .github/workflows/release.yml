@@ -56,3 +56,12 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/payloadfox-web:${{ github.ref_name }}
             ghcr.io/${{ github.repository_owner }}/payloadfox-web:latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployments/docker/Dockerfile.agent
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/payloadfox-agent:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/payloadfox-agent:latest
