@@ -43,9 +43,9 @@ services:
         grep -o '"path": *"migrations/[^"]*\.up\.sql"' /tmp/tree.json | sed 's/.*"path": *"\(.*\)"/\1/' > /tmp/files
         test -s /tmp/files
         while IFS= read -r f; do
-          wget -qO "/migrations/$(basename "$f")" "$RAW/$f"
+          wget -qO "/migrations/$$(basename "$$f")" "$$RAW/$$f"
         done < /tmp/files
-        wget -qO /tmp/migrate.sh "$RAW/deployments/portainer/migrate.sh"
+        wget -qO /tmp/migrate.sh "$$RAW/deployments/portainer/migrate.sh"
         sh /tmp/migrate.sh
     environment:
       PGHOST: postgres
