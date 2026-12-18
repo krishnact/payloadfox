@@ -1,0 +1,129 @@
+# Portainer standalone-compose deployment for the payloadfox.com cloud service.
+# Reuses the shared infra on the `proxy-net` network: postgres (container
+# "postgres"), redis (container "redis") and Traefik (websecure entrypoint,
+# Cloudflare origin cert as default TLS). Images are built on the server from
+# this repo clone — no registry credentials needed.
+#
+# Stack env (set in Portainer, not here):
+#   PF_DATABASE_URL        e.g. postgres://user:pass@postgres:5432/payloadfox?sslmode=disable
+#   PF_DB_PASSWORD         password for the one-shot db bootstrap
+#   PF_EDITION             "cloud" for the managed service, "oss" otherwise
+#   PF_ALLOWED_ORIGINS     comma-separated dashboard origins (CORS w/ credentials)
+#   PF_TUNNEL_PUBLIC_ADDR  host:port agents dial, e.g. tunnel.example.com:8443
+# Optional payment keys (leave unset to disable checkout):
+#   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, DOKU_MERCHANT_CODE, DOKU_SECRET_KEY
+
+services:
+  migrate:
+    image: postgres:17-alpine
+    entrypoint: ["sh", "/migrate.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ${PF_DB_PASSWORD:?set shared postgres password}
+      PF_DB_NAME: payloadfox
+    volumes:
+      - ../../migrations:/migrations:ro
+      - ./migrate.sh:/migrate.sh:ro
+    networks: [proxy-net]
+    restart: "no"
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    image: payloadfox-api:pf
+    environment:
+      DATABASE_URL: ${PF_DATABASE_URL:?set postgres DSN}
+      REDIS_ADDR: redis:6379
+      EDITION: ${PF_EDITION:-cloud}
+      ALLOWED_ORIGINS: ${PF_ALLOWED_ORIGINS:?set dashboard origins}
+      COOKIE_SECURE: "true"
+      TUNNEL_CA_DIR: /pfca/tunnel-ca
+      PF_ENCRYPTION_KEY_FILE: /pfca/encryption.key
+      TUNNEL_PUBLIC_ADDR: ${PF_TUNNEL_PUBLIC_ADDR:?set host:port agents dial}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      DOKU_MERCHANT_CODE: ${DOKU_MERCHANT_CODE:-}
+      DOKU_SECRET_KEY: ${DOKU_SECRET_KEY:-}
+    volumes:
+      - pf-ca:/pfca
+    networks: [proxy-net]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.pfapi.rule: Host(`api.payloadfox.com`)
+      traefik.http.routers.pfapi.entrypoints: websecure
+      traefik.http.routers.pfapi.tls: "true"
+      traefik.http.services.pfapi.loadbalancer.server.port: "8080"
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    image: payloadfox-api:pf
+    entrypoint: ["/worker"]
+    environment:
+      DATABASE_URL: ${PF_DATABASE_URL:?set postgres DSN}
+      REDIS_ADDR: redis:6379
+      EDITION: ${PF_EDITION:-cloud}
+      TUNNEL_ADDR: 0.0.0.0:8443
+      TUNNEL_PUBLIC_ADDR: ${PF_TUNNEL_PUBLIC_ADDR:?set host:port agents dial}
+      TUNNEL_CA_DIR: /pfca/tunnel-ca
+      PF_ENCRYPTION_KEY_FILE: /pfca/encryption.key
+    ports:
+      - "8443:8443"
+    volumes:
+      - pf-ca:/pfca
+    networks: [proxy-net]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
+    image: payloadfox-api:pf
+    entrypoint: ["/scheduler"]
+    environment:
+      DATABASE_URL: ${PF_DATABASE_URL:?set postgres DSN}
+      RETENTION_ENABLED: "true"
+      RETENTION_INTERVAL: 24h
+    networks: [proxy-net]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: ../../deployments/docker/Dockerfile.web
+    image: payloadfox-web:pf
+    environment:
+      PUBLIC_API_URL: ${PF_PUBLIC_API_URL:-https://api.payloadfox.com}
+      PORT: "3000"
+    networks: [proxy-net]
+    depends_on:
+      - api
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.pfweb.rule: Host(`app.payloadfox.com`)
+      traefik.http.routers.pfweb.entrypoints: websecure
+      traefik.http.routers.pfweb.tls: "true"
+      traefik.http.services.pfweb.loadbalancer.server.port: "3000"
+    restart: unless-stopped
+
+networks:
+  proxy-net:
+    external: true
+
+volumes:
+  pf-ca:
+    name: payloadfox-ca
