@@ -1,6 +1,7 @@
 <script>
 	import { CONNECTORS } from '$lib/connector-schemas.js';
 	import SearchSelect from './SearchSelect.svelte';
+	import SelectMenu from './SelectMenu.svelte';
 
 	let { type = 'http', target = $bindable({}), services = [] } = $props();
 	let schema = $derived(CONNECTORS[type] ?? { fields: [] });
@@ -54,11 +55,12 @@
 					{#if f.required}<em class="req">required</em>{/if}
 				</label>
 				{#if f.type === 'select'}
-					<select id={`cf-${type}-${f.key}`} value={getVal(f)} on:change={(e) => setVal(f, e.currentTarget.value)}>
-						{#each f.options ?? [] as opt}
-							<option value={opt.value}>{opt.label}</option>
-						{/each}
-					</select>
+					<SelectMenu
+						id={`cf-${type}-${f.key}`}
+						value={getVal(f)}
+						options={(f.options ?? []).map((opt) => ({ value: opt.value, label: opt.label }))}
+						onchange={(v) => setVal(f, v)}
+					/>
 				{:else if f.type === 'tunnel-service'}
 					{#if tunnelOptions.length}
 						<SearchSelect

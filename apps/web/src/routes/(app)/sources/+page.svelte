@@ -5,6 +5,7 @@
 	import { SOURCE_TYPES } from '$lib/icons.js';
 	import Icon from '$lib/components/Icon.svelte';
 	import CopyButton from '$lib/components/CopyButton.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
 
 	const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 	const PRESETS = {
@@ -338,10 +339,7 @@
 					</div>
 					<div class="field" style="flex: 0 1 170px">
 						<label for="det-status">Status</label>
-						<select id="det-status" bind:value={editStatus}>
-							<option value="enabled">enabled</option>
-							<option value="disabled">disabled</option>
-						</select>
+						<SelectMenu id="det-status" value={editStatus} options={['enabled', 'disabled']} onchange={(v) => (editStatus = v)} />
 					</div>
 				</div>
 
@@ -371,12 +369,17 @@
 					<h3>Caller authentication</h3>
 					<div class="field">
 						<label for="auth-type">How callers prove they are allowed</label>
-						<select id="auth-type" bind:value={authType}>
-							<option value="none">No auth — open endpoint (Midtrans uses body signature)</option>
-							<option value="secret">Shared secret in a header</option>
-							<option value="bearer">Bearer token (Authorization: Bearer …)</option>
-							<option value="basic">HTTP Basic (username + password)</option>
-						</select>
+						<SelectMenu
+							id="auth-type"
+							value={authType}
+							options={[
+								{ value: 'none', label: 'No auth — open endpoint', sublabel: 'Midtrans verifies its body signature instead' },
+								{ value: 'secret', label: 'Shared secret in a header' },
+								{ value: 'bearer', label: 'Bearer token (Authorization: Bearer …)' },
+								{ value: 'basic', label: 'HTTP Basic (username + password)' }
+							]}
+							onchange={(v) => (authType = v)}
+						/>
 					</div>
 					{#if authType === 'secret'}
 						<div class="form-row">
@@ -424,20 +427,27 @@
 					<h3>Provider signature verification</h3>
 					<div class="field">
 						<label for="sig-type">Verification mode</label>
-						<select id="sig-type" bind:value={sigType}>
-							<option value="none">None — accept payload as-is</option>
-							<option value="hmac">HMAC signature header (SHA-256 / SHA-512)</option>
-							<option value="midtrans">Midtrans — SHA512 signature_key in body</option>
-						</select>
+						<SelectMenu
+							id="sig-type"
+							value={sigType}
+							options={[
+								{ value: 'none', label: 'None — accept payload as-is' },
+								{ value: 'hmac', label: 'HMAC signature header (SHA-256 / SHA-512)' },
+								{ value: 'midtrans', label: 'Midtrans — SHA512 signature_key in body' }
+							]}
+							onchange={(v) => (sigType = v)}
+						/>
 					</div>
 					{#if sigType === 'hmac'}
 						<div class="form-row">
 							<div class="field">
 								<label for="sig-algo">Algorithm</label>
-								<select id="sig-algo" bind:value={sig.algorithm}>
-									<option value="sha256">HMAC-SHA256</option>
-									<option value="sha512">HMAC-SHA512</option>
-								</select>
+								<SelectMenu
+									id="sig-algo"
+									value={sig.algorithm ?? 'sha256'}
+									options={[{ value: 'sha256', label: 'HMAC-SHA256' }, { value: 'sha512', label: 'HMAC-SHA512' }]}
+									onchange={(v) => (sig = { ...sig, algorithm: v })}
+								/>
 							</div>
 							<div class="field">
 								<label for="sig-header">Signature header</label>
@@ -468,9 +478,7 @@
 					<h3>Try it</h3>
 					<div class="sample-controls">
 						<label class="sr-only" for="sample-method">Sample method</label>
-						<select id="sample-method" bind:value={sampleMethod}>
-							{#each METHODS as m}<option value={m}>{m}</option>{/each}
-						</select>
+						<SelectMenu id="sample-method" compact value={sampleMethod} options={METHODS} onchange={(v) => (sampleMethod = v)} />
 						<span class="hint">Live URL with your endpoint key. Header auth / signatures must match the settings above.</span>
 					</div>
 					<pre class="sample">{sampleCurl}</pre>

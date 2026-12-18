@@ -7,6 +7,7 @@
 	import CopyButton from '$lib/components/CopyButton.svelte';
 	import ConnectorFields from '$lib/components/ConnectorFields.svelte';
 	import TransformEditor from '$lib/components/TransformEditor.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
 
 	let rows = [];
 	let error = '';
@@ -295,10 +296,12 @@
 					{#if createType === 'http'}
 						<div class="field">
 							<label for="create-auth">Auth</label>
-							<select id="create-auth" bind:value={createAuth.type}>
-								<option value="none">None</option>
-								<option value="bearer">Bearer token</option>
-							</select>
+							<SelectMenu
+								id="create-auth"
+								value={createAuth.type}
+								options={[{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }]}
+								onchange={(v) => (createAuth = { ...createAuth, type: v })}
+							/>
 						</div>
 						{#if createAuth.type === 'bearer'}
 							<div class="field">
@@ -364,13 +367,12 @@
 					</div>
 					<div class="field" style="flex: 0 1 160px">
 						<label for="det-status">Status</label>
-						<select id="det-status" bind:value={editStatus}>
-							<option value="enabled">enabled</option>
-							<option value="disabled">disabled</option>
-							<option value="degraded">degraded</option>
-							<option value="unreachable">unreachable</option>
-							<option value="unknown">unknown</option>
-						</select>
+						<SelectMenu
+							id="det-status"
+							value={editStatus}
+							options={['enabled', 'disabled', 'degraded', 'unreachable', 'unknown']}
+							onchange={(v) => (editStatus = v)}
+						/>
 					</div>
 					<div class="field" style="flex: 0 1 150px">
 						<label for="det-timeout">Timeout (ms)</label>
@@ -390,10 +392,12 @@
 						<div class="form-row">
 							<div class="field" style="flex: 0 1 200px">
 								<label for="edit-auth">HTTP auth</label>
-								<select id="edit-auth" bind:value={editAuth.type}>
-									<option value="none">None</option>
-									<option value="bearer">Bearer token</option>
-								</select>
+								<SelectMenu
+									id="edit-auth"
+									value={editAuth.type}
+									options={[{ value: 'none', label: 'None' }, { value: 'bearer', label: 'Bearer token' }]}
+									onchange={(v) => (editAuth = { ...editAuth, type: v })}
+								/>
 							</div>
 							{#if editAuth.type === 'bearer'}
 								<div class="field">

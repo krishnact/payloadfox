@@ -79,3 +79,45 @@ func TestGraphValidationErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestDryRunDetailedTrace(t *testing.T) {
+	d, err := Parse([]byte(fanDef))
+	if err != nil {
+		t.Fatal(err)
+	}
+	matched, preview, dests, trace, active, err := DryRunDetailed(d, json.RawMessage(`{"status":"paid"}`), "payment.settlement", "", "test")
+	if err != nil || !matched || len(preview) == 0 {
+		t.Fatalf("detailed dry run failed: matched=%v err=%v", matched, err)
+	}
+	if len(dests) != 3 {
+		t.Fatalf("dests=%v", dests)
+	}
+	if trace[0].ID != "trigger" || trace[0].Status != "ok" {
+		t.Fatalf("trigger trace missing: %+v", trace[0])
+	}
+	byID := map[string]TraceStep{}
+	for _, s := range trace {
+		byID[s.ID] = s
+	}
+	if byID["f"].Status != "ok" || byID["t"].Status != "ok" || byID["d1"].Status != "ok" || byID["sw"].Status != "ok" {
+		t.Fatalf("unexpected trace: %+v", trace)
+	}
+	if len(active) != len(d.Edges) {
+		t.Fatalf("expected all %d edges active (case:0 chosen), got %v", len(d.Edges), active)
+	}
+	// filter miss: downstream trace nodes are skipped and no edges leave the filter
+	matched, _, _, trace2, active2, err := DryRunDetailed(d, json.RawMessage(`{"status":"pending"}`), "payment.settlement", "", "test")
+	if err != nil || !matched {
+		t.Fatalf("matched=%v err=%v", matched, err)
+	}
+	by2 := map[string]TraceStep{}
+	for _, s := range trace2 {
+		by2[s.ID] = s
+	}
+	if by2["f"].Status != "filtered" || by2["t"].Status != "skipped" {
+		t.Fatalf("filter miss trace wrong: %+v", trace2)
+	}
+	if len(active2) != 1 {
+		t.Fatalf("only trigger->filter should be active, got %v", active2)
+	}
+}

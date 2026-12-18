@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Workflow live test trace: per-node input/output/status/detail from the dry-run
+  API (`trace`, `active_edges`), animated node/edge flow on the canvas, node
+  data peeks, Config/Data inspector tabs with copyable JSON, and a clickable
+  trace strip below the canvas.
+- Design-system dropdown (`SelectMenu`) replacing every native `<select>` in
+  the dashboard and builder, alongside the existing searchable `SearchSelect`.
+
 - Any-method webhook ingress (GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS) with
   optional per-source `allowed_methods`, query/form/plain-text body fallback,
   and enforced source `auth_config` (shared header secret, Bearer, Basic).

@@ -3,6 +3,7 @@
 	import { tunnels, orgs, API_BASE } from '$lib/api.js';
 	import Icon from '$lib/components/Icon.svelte';
 	import CopyButton from '$lib/components/CopyButton.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
 
 	let projects = [];
 	let agents = [];
@@ -201,11 +202,12 @@
 			</div>
 			<div class="field">
 				<label for="agent-project">Project</label>
-				<select id="agent-project" bind:value={newProjectId}>
-					{#each projects as p}
-						<option value={p.ID}>{p.Name}</option>
-					{/each}
-				</select>
+				<SelectMenu
+					id="agent-project"
+					value={newProjectId}
+					options={projects.map((p) => ({ value: p.ID, label: p.Name }))}
+					onchange={(v) => (newProjectId = v)}
+				/>
 			</div>
 			<button class="primary" on:click={register} disabled={!newName || !newProjectId}>
 				<Icon name="plus" size={14} /> Register agent
@@ -288,10 +290,12 @@
 				</div>
 				<div class="field" style="flex: 0 0 110px">
 					<label for="svc-proto">Protocol</label>
-					<select id="svc-proto" bind:value={svcProto}>
-						<option value="http">http</option>
-						<option value="https">https</option>
-					</select>
+					<SelectMenu
+						id="svc-proto"
+						value={svcProto}
+						options={['http', 'https']}
+						onchange={(v) => (svcProto = v)}
+					/>
 				</div>
 				<button class="primary" on:click={addService} disabled={!svcAlias || !svcTarget}>
 					<Icon name="plus" size={13} /> Add alias

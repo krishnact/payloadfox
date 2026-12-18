@@ -1,6 +1,7 @@
 <script>
 	import { TRANSFORM_OPS } from '$lib/connector-schemas.js';
 	import Icon from './Icon.svelte';
+	import SelectMenu from './SelectMenu.svelte';
 
 	let { ops = $bindable([]), addLabel = 'Add transformation', onchange = null } = $props();
 
@@ -63,11 +64,13 @@
 		{@const m = meta(o.op)}
 		<div class="te-card">
 			<div class="te-top">
-				<select value={o.op} on:change={(e) => changeOp(i, e.currentTarget.value)} aria-label="Transformation type">
-					{#each TRANSFORM_OPS as opt}
-						<option value={opt.value}>{opt.label}</option>
-					{/each}
-				</select>
+				<SelectMenu
+					compact
+					value={o.op}
+					options={TRANSFORM_OPS.map((opt) => ({ value: opt.value, label: opt.label }))}
+					onchange={(v) => changeOp(i, v)}
+					ariaLabel="Transformation type"
+				/>
 				<button type="button" class="ghost te-del" on:click={() => remove(i)} aria-label="Remove transformation">
 					<Icon name="close" size={13} />
 				</button>
@@ -89,11 +92,13 @@
 					<label>
 						<span>Target path</span>
 						{#if o.op === 'convert'}
-							<select value={o.to ?? 'string'} on:change={(e) => update(i, 'to', e.currentTarget.value)}>
-								<option value="string">string</option>
-								<option value="number">number</option>
-								<option value="boolean">boolean</option>
-							</select>
+							<SelectMenu
+								compact
+								value={o.to ?? 'string'}
+								options={['string', 'number', 'boolean']}
+								onchange={(v) => update(i, 'to', v)}
+								ariaLabel="Convert to type"
+							/>
 						{:else}
 							<input type="text" placeholder="data.new_name" value={o.to ?? ''} on:input={(e) => update(i, 'to', e.currentTarget.value)} />
 						{/if}
@@ -169,10 +174,8 @@
 		gap: 6px;
 		align-items: center;
 	}
-	.te-top select {
+	.te-top :global(.sm) {
 		flex: 1;
-		font-size: 12px;
-		padding: 6px 26px 6px 8px;
 	}
 	.te-del {
 		padding: 5px 7px;

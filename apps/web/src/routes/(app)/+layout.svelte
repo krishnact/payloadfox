@@ -17,6 +17,7 @@
 	import { orgs } from '$lib/api.js';
 	import Icon from '$lib/components/Icon.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
 
 	let checked = false;
 	let switching = false;
@@ -90,8 +91,7 @@
 		goto('/login');
 	}
 
-	async function onSwitchOrg(e) {
-		const id = e.target.value;
+	async function onSwitchOrg(id) {
 		switching = true;
 		try {
 			await auth.switchOrg(id);
@@ -131,11 +131,13 @@
 			<div class="rail-switcher">
 				<label for="org-switch">Organization</label>
 				{#if $organizations.length > 1}
-					<select id="org-switch" value={$activeOrgId} on:change={onSwitchOrg} disabled={switching}>
-						{#each $organizations as o}
-							<option value={o.ID}>{o.Name}</option>
-						{/each}
-					</select>
+					<SelectMenu
+						id="org-switch"
+						value={$activeOrgId}
+						options={$organizations.map((o) => ({ value: o.ID, label: o.Name }))}
+						onchange={onSwitchOrg}
+						disabled={switching}
+					/>
 				{:else}
 					<div class="static-value">{$organizations[0]?.Name ?? '—'}</div>
 				{/if}
@@ -144,15 +146,12 @@
 			<div class="rail-switcher">
 				<label for="env-switch">Environment</label>
 				{#if $environments.length}
-					<select
+					<SelectMenu
 						id="env-switch"
 						value={$activeEnvironmentId}
-						on:change={(e) => setActiveEnvironment(e.target.value)}
-					>
-						{#each $environments as env}
-							<option value={env.ID}>{env.ProjectName} / {env.Name}</option>
-						{/each}
-					</select>
+						options={$environments.map((env) => ({ value: env.ID, label: `${env.ProjectName} / ${env.Name}` }))}
+						onchange={(v) => setActiveEnvironment(v)}
+					/>
 				{:else}
 					<div class="static-value muted">no environments yet</div>
 				{/if}
@@ -254,8 +253,8 @@
 	.rail-switcher label {
 		margin-bottom: 4px;
 	}
-	.rail-switcher select {
-		font-size: 12.5px;
+	.rail-switcher :global(.sm-trigger) {
+		font-size: 12px;
 		padding: 7px 9px;
 	}
 	.static-value {

@@ -25,6 +25,8 @@
 	import SearchSelect from '$lib/components/SearchSelect.svelte';
 	import ConditionBuilder from '$lib/components/ConditionBuilder.svelte';
 	import TransformEditor from '$lib/components/TransformEditor.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
+	import CopyButton from '$lib/components/CopyButton.svelte';
 
 	export let data;
 	const id = data.id;
@@ -51,6 +53,13 @@
 	let testOut = null;
 	let testing = false;
 	let saving = false;
+	let runState = {};
+	let flowingEdges = [];
+	let runActiveEdges = [];
+	let runToken = 0;
+	let runningTest = false;
+	let inspectorTab = 'config';
+	let lastRunMs = 0;
 
 	let dragInfo = null;
 	let connecting = null;
@@ -107,6 +116,7 @@
 			: selectedEdge
 				? def.nodes.find((n) => n.id === selectedEdge.from) ?? null
 				: null;
+	$: traceById = Object.fromEntries((testOut?.trace ?? []).map((t) => [t.id, t]));
 
 	function flash(text) {
 		msg = text;
@@ -224,7 +234,9 @@
 
 	function computeEdges(d, trig) {
 		const out = [];
-		for (const e of d.edges ?? []) {
+		const allEdges = d.edges ?? [];
+		for (let idx = 0; idx < allEdges.length; idx++) {
+			const e = allEdges[idx];
 			const src = e.from === 'trigger' ? trig : d.nodes.find((n) => n.id === e.from);
 			const dst = d.nodes.find((n) => n.id === e.to);
 			if (!src || !dst) continue;
@@ -241,6 +253,7 @@
 				if (Number(e.branch.split(':')[1]) >= cases.length && e.branch !== 'default') label = 'case ?';
 			}
 			out.push({
+				idx,
 				edge: e,
 				path,
 				sx,
@@ -280,6 +293,7 @@
 			return;
 		}
 		selected = { type: 'node', id: nodeId };
+		if (inspectorTab === 'data' && !traceById[nodeId]) inspectorTab = 'config';
 	}
 	function selectEdge(edgeId) {
 		if (connecting) {
@@ -287,6 +301,11 @@
 			return;
 		}
 		selected = { type: 'edge', id: edgeId };
+		inspectorTab = 'config';
+	}
+	function jumpToTrace(t) {
+		selected = { type: 'node', id: t.id };
+		inspectorTab = 'data';
 	}
 
 	// ---------- node dragging ----------
@@ -519,6 +538,14 @@
 			if (raw) def = normalizeDefinition(raw);
 		}
 	}
+	function sleep(ms) {
+		return new Promise((r) => setTimeout(r, ms));
+	}
+	function cancelTestRun() {
+		runToken += 1;
+		runningTest = false;
+		flowingEdges = [];
+	}
 	async function testRun() {
 		err = '';
 		let payload;
@@ -528,9 +555,82 @@
 			err = 'sample payload must be valid JSON';
 			return;
 		}
+		cancelTestRun();
+		const my = runToken;
 		testing = true;
-		testOut = await call(() => wf.test(id, payload, testType, testSubject, def), 'test complete');
+		testOut = null;
+		runState = {};
+		runActiveEdges = [];
+		lastRunMs = 0;
+		const out = await call(() => wf.test(id, payload, testType, testSubject, def));
 		testing = false;
+		if (my !== runToken) return;
+		if (out) {
+			testOut = out;
+			await animateTrace(out, my);
+			if (my === runToken) flash('live test complete');
+		}
+	}
+	async function animateTrace(out, my) {
+		const trace = out.trace ?? [];
+		const active = new Set(out.active_edges ?? []);
+		runActiveEdges = [...active];
+		runState = {};
+		flowingEdges = [];
+		runningTest = true;
+		inspectorTab = 'config';
+		const t0 = performance.now();
+		for (const step of trace) {
+			if (my !== runToken) return;
+			if (step.status === 'skipped') continue;
+			const incoming = def.edges
+				.map((e, idx) => ({ e, idx }))
+				.filter((x) => x.e.to === step.id && active.has(x.idx))
+				.map((x) => x.idx);
+			if (incoming.length) {
+				flowingEdges = incoming;
+				await sleep(400);
+				if (my !== runToken) return;
+			}
+			runState = { ...runState, [step.id]: 'running' };
+			await sleep(step.id === 'trigger' ? 240 : 320);
+			if (my !== runToken) return;
+			runState = { ...runState, [step.id]: step.status };
+			flowingEdges = [];
+			await sleep(step.status === 'filtered' || step.id === 'trigger' ? 150 : 280);
+		}
+		if (my !== runToken) return;
+		const skipped = {};
+		for (const step of trace) if (step.status === 'skipped') skipped[step.id] = 'skipped';
+		runState = { ...runState, ...skipped };
+		flowingEdges = [];
+		runningTest = false;
+		lastRunMs = Math.round(performance.now() - t0);
+	}
+	function traceLabel(t) {
+		if (!t) return '';
+		if (t.id === 'trigger') return 'Trigger';
+		if (t.label) return t.label;
+		const n = def.nodes.find((x) => x.id === t.id);
+		if (!n) return NODE_LABELS[t.type] ?? t.type;
+		if (n.type === 'deliver') {
+			const d = destByKey[n.destination];
+			return d ? d.name : NODE_LABELS.deliver;
+		}
+		return nodeSummary(n) || NODE_LABELS[n.type];
+	}
+	function peekTrace(obj) {
+		if (!obj || typeof obj !== 'object') return '';
+		const keys = Object.keys(obj).slice(0, 3);
+		return keys
+			.map((k) => `${k}=${typeof obj[k] === 'object' ? JSON.stringify(obj[k]) : String(obj[k])}`)
+			.join(' · ')
+			.slice(0, 46);
+	}
+	function statusClass(status) {
+		return status === 'ok' || status === 'running' || status === 'filtered' || status === 'failed' || status === 'skipped'
+			? status
+			: 'idle';
 	}
 	function destLabel(ref) {
 		const d = destByKey[ref];
@@ -598,6 +698,30 @@
 				</div>
 			</div>
 
+			<div class="live-bar">
+				<span class="live-title"><Icon name="play" size={12} /> Live test</span>
+				<div class="live-field">
+					<label for="wf-type">Event type</label>
+					<input id="wf-type" type="text" bind:value={testType} />
+				</div>
+				<div class="live-field">
+					<label for="wf-subject">Subject</label>
+					<input id="wf-subject" type="text" placeholder="optional" bind:value={testSubject} />
+				</div>
+				<details class="payload-pop">
+					<summary><Icon name="workflow" size={12} /> Payload</summary>
+					<div class="payload-pop-body">
+						<label for="wf-payload">Sample payload (JSON)</label>
+						<textarea id="wf-payload" rows="9" bind:value={testPayload}></textarea>
+						<p class="hint">Fields like <code>data.status</code> on nodes resolve against this payload (<code>status</code> at its root is <code>data.status</code>).</p>
+					</div>
+				</details>
+				<button class="primary live-run" on:click={testRun} disabled={testing || runningTest}>
+					<Icon name="play" size={13} /> {testing || runningTest ? 'Testing…' : 'Run live test'}
+				</button>
+				{#if runningTest}<span class="live-running">animating data flow…</span>{/if}
+			</div>
+
 			<div
 				class="canvas-scroll"
 				class:connecting
@@ -623,15 +747,29 @@
 								<marker id="pf-arrow-sel" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
 									<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--red-bright)" />
 								</marker>
+								<marker id="pf-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+									<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--blue)" />
+								</marker>
 							</defs>
 							{#each edgesGeo as g (g.edge.id)}
-								<g class="edge-group" class:sel={selectedEdge?.id === g.edge.id}>
+								{@const edgeOn = runActiveEdges.includes(g.idx)}
+								{@const edgeFlow = flowingEdges.includes(g.idx)}
+								<g class="edge-group" class:sel={selectedEdge?.id === g.edge.id} class:active={edgeOn} class:flowing={edgeFlow}>
 									<path class="edge-hit" d={g.path} on:click={(e) => { e.stopPropagation(); selectEdge(g.edge.id); }} />
 									<path
 										class="edge-line"
 										d={g.path}
-										marker-end={selectedEdge?.id === g.edge.id ? 'url(#pf-arrow-sel)' : 'url(#pf-arrow)'}
+										marker-end={selectedEdge?.id === g.edge.id
+											? 'url(#pf-arrow-sel)'
+											: edgeOn
+												? 'url(#pf-arrow-active)'
+												: 'url(#pf-arrow)'}
 									/>
+									{#if edgeFlow}
+										<circle class="edge-spark" r="4.5">
+											<animateMotion dur="0.38s" path={g.path} fill="freeze" repeatCount="1" />
+										</circle>
+									{/if}
 									{#if g.label}
 										<text class="edge-label" x={g.labelX} y={g.labelY}>{g.label}</text>
 									{/if}
@@ -644,7 +782,7 @@
 
 						<!-- Trigger node -->
 						<div
-							class="node node-trigger"
+							class={`node node-trigger run-${statusClass(runState.trigger)}`}
 							data-node-id="trigger"
 							class:selected={selected?.type === 'node' && selected.id === 'trigger'}
 							style={`left:${triggerPseudo.x}px;top:${triggerPseudo.y}px;width:${NODE_W}px;`}
@@ -656,17 +794,29 @@
 									<span class="node-kind">Trigger</span>
 									<strong>{sourceOptions.find((o) => o.value === triggerPseudo.source)?.label ?? 'Any source'}</strong>
 								</div>
+								{#if runState.trigger}
+									<span class="run-badge {statusClass(runState.trigger)}">{runState.trigger === 'running' ? '…' : runState.trigger}</span>
+								{/if}
 								<span class="node-pill">{triggerPseudo.conditions.length} cond</span>
 							</div>
 							<div class="node-sub">
 								{triggerPseudo.conditions.length ? triggerPseudo.conditions.map((c) => `${c.field} ${c.operator}`).join(' · ') : 'matches every event'}
 							</div>
+							{#if runState.trigger && traceById.trigger}
+								<div class="node-peek">
+									{runState.trigger === 'running'
+										? 'receiving event…'
+										: runState.trigger === 'filtered'
+											? 'trigger filtered'
+											: peekTrace(traceById.trigger.input)}
+								</div>
+							{/if}
 							<button type="button" class="port out" title="Drag to connect" aria-label="Trigger output" on:pointerdown={(e) => startConnect(e, 'trigger')} on:click|stopPropagation on:pointerup={(e) => e.stopPropagation()}></button>
 						</div>
 
 						{#each def.nodes as n (n.id)}
 							<div
-								class="node node-{n.type}"
+								class={`node node-${n.type} run-${statusClass(runState[n.id])}`}
 								data-node-id={n.id}
 								class:selected={selected?.type === 'node' && selected.id === n.id}
 								style={`left:${n.x}px;top:${n.y}px;width:${NODE_W}px;`}
@@ -683,6 +833,9 @@
 										<span class="node-kind">{NODE_LABELS[n.type]}</span>
 										<strong>{n.label || nodeSummary(n)}</strong>
 									</div>
+									{#if runState[n.id]}
+										<span class="run-badge {statusClass(runState[n.id])}">{runState[n.id] === 'running' ? '…' : runState[n.id]}</span>
+									{/if}
 								</div>
 								{#if n.type !== 'switch'}
 									<div class="node-sub">{n.type === 'filter' || n.type === 'transform' || n.type === 'deliver' || n.type === 'delay' ? nodeSummary(n) : ''}</div>
@@ -697,6 +850,19 @@
 										{/each}
 									</div>
 								{/if}
+								{#if runState[n.id]}
+									<div class="node-peek">
+										{runState[n.id] === 'running'
+											? 'processing…'
+											: runState[n.id] === 'skipped'
+												? 'not reached on this run'
+												: runState[n.id] === 'filtered'
+													? 'filtered — branch stopped'
+													: runState[n.id] === 'failed'
+														? 'failed — see data'
+														: peekTrace(traceById[n.id]?.output ?? traceById[n.id]?.input)}
+									</div>
+								{/if}
 							</div>
 						{/each}
 					</div>
@@ -708,47 +874,55 @@
 			</div>
 		</div>
 
-		<div class="panel">
-			<strong>Test with sample payload</strong>
-			<div class="form-row">
-				<div class="field">
-					<label for="wf-type">Event type</label>
-					<input id="wf-type" type="text" bind:value={testType} />
-				</div>
-				<div class="field">
-					<label for="wf-subject">Subject (optional)</label>
-					<input id="wf-subject" type="text" bind:value={testSubject} />
-				</div>
-			</div>
-			<div class="field">
-				<label for="wf-payload">Sample payload (JSON)</label>
-				<textarea id="wf-payload" rows="5" bind:value={testPayload}></textarea>
-			</div>
-			<div class="toolbar">
-				<button class="primary" on:click={testRun} disabled={testing}><Icon name="play" size={13} /> {testing ? 'Running…' : 'Run dry-run'}</button>
-				<span class="hint" style="margin: 0">Evaluates the current canvas without creating deliveries.</span>
-			</div>
-			{#if testOut}
-				<div class="test-result">
-					<div class="toolbar" style="margin-bottom: 8px">
-						<span class="lamp {testOut.matched ? 'green' : 'amber'}">{testOut.matched ? 'matched' : 'not matched'}</span>
-						{#if testOut.version}<span class="pill">v{testOut.version}</span>{/if}
-						{#if testOut.error}<span class="status-bad">{testOut.error}</span>{/if}
+		{#if testOut}
+			<div class="panel test-panel" class:running={runningTest}>
+				<div class="test-head">
+					<div>
+						<strong>Live test result</strong>
+						<span class="hint" style="margin: 0">Per-step trace from the last run. Click a step to inspect its data in the inspector.</span>
 					</div>
-					{#if testOut.would_deliver?.length}
-						<div class="would">
-							<span class="muted">Would deliver to:</span>
-							{#each testOut.would_deliver as ref}
-								<span class="would-item"><Icon name={destByKey[ref]?.destination_type ?? 'deliver'} size={13} /> {destLabel(ref)}</span>
-							{/each}
-						</div>
-					{/if}
-					{#if testOut.preview}
-						<pre class="preview">{JSON.stringify(testOut.preview, null, 2)}</pre>
-					{/if}
+					<div class="toolbar">
+						<span class="lamp {testOut.matched ? 'green' : 'amber'}">{testOut.matched ? 'trigger matched' : 'trigger filtered'}</span>
+						{#if testOut.version}<span class="pill">v{testOut.version}</span>{/if}
+						{#if lastRunMs}<span class="pill">run {lastRunMs} ms</span>{/if}
+					</div>
 				</div>
-			{/if}
-		</div>
+				{#if testOut.error}<p class="status-bad">{testOut.error}</p>{/if}
+				{#if testOut.trace?.length}
+					<div class="trace-strip">
+						{#each testOut.trace as t (t.id)}
+							<button
+								type="button"
+								class="trace-step {statusClass(runState[t.id])}"
+								class:active={runState[t.id] === 'running' || flowingEdges.length > 0}
+								on:click={() => jumpToTrace(t)}
+								title={t.detail || ''}
+							>
+								<span class="ts-icon"><Icon name={t.id === 'trigger' ? 'trigger' : t.type} size={13} /></span>
+								<span class="ts-text">
+									<strong>{traceLabel(t)}</strong>
+									<em>{runState[t.id] ?? t.status}</em>
+								</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+				{#if testOut.would_deliver?.length}
+					<div class="would">
+						<span class="muted">Would deliver to:</span>
+						{#each testOut.would_deliver as ref}
+							<span class="would-item"><Icon name={destByKey[ref]?.destination_type ?? 'deliver'} size={13} /> {destLabel(ref)}</span>
+						{/each}
+					</div>
+				{/if}
+				{#if testOut.preview}
+					<details class="final-preview" open>
+						<summary>Final output data</summary>
+						<pre class="preview">{JSON.stringify(testOut.preview, null, 2)}</pre>
+					</details>
+				{/if}
+			</div>
+		{/if}
 	</div>
 
 	<aside class="inspector-col">
@@ -767,15 +941,12 @@
 				{#if selectedEdgeSrc?.type === 'switch'}
 					<div class="field">
 						<label for="edge-branch">Switch branch</label>
-						<select
+						<SelectMenu
 							id="edge-branch"
 							value={selectedEdge.branch ?? 'default'}
-							on:change={(e) => (def = updateEdge(def, selectedEdge.id, { branch: e.currentTarget.value }))}
-						>
-							{#each branchList(selectedEdgeSrc) as b}
-								<option value={b.value}>{b.label}</option>
-							{/each}
-						</select>
+							options={branchList(selectedEdgeSrc).map((b) => ({ value: b.value, label: b.label }))}
+							onchange={(v) => (def = updateEdge(def, selectedEdge.id, { branch: v }))}
+						/>
 					</div>
 				{/if}
 				<p class="hint">This edge carries the event from the source node to the target node. Multiple edges out of one node fan out to parallel branches; multiple edges into one node merge the flow.</p>
@@ -785,7 +956,7 @@
 						<Icon name={selectedNode.type === 'trigger' ? 'trigger' : selectedNode.type} size={17} badge />
 						<div>
 							<strong>{NODE_LABELS[selectedNode.type] ?? selectedNode.type}</strong>
-							<span class="muted">Node configuration</span>
+							<span class="muted">{inspectorTab === 'data' ? 'Data from last test' : 'Node configuration'}</span>
 						</div>
 					</div>
 					{#if selectedNode.id !== 'trigger'}
@@ -796,7 +967,55 @@
 					{/if}
 				</div>
 
-				{#if selectedNode.type === 'trigger'}
+				{#if traceById[selectedNode.id]}
+					<div class="insp-tabs" role="tablist">
+						<button type="button" role="tab" aria-selected={inspectorTab === 'config'} class:on={inspectorTab === 'config'} on:click={() => (inspectorTab = 'config')}>
+							Config
+						</button>
+						<button type="button" role="tab" aria-selected={inspectorTab === 'data'} class:on={inspectorTab === 'data'} on:click={() => (inspectorTab = 'data')}>
+							Data <span class="tab-dot {traceById[selectedNode.id].status}"></span>
+						</button>
+					</div>
+				{/if}
+
+				{#if inspectorTab === 'data' && traceById[selectedNode.id]}
+					{@const tr = traceById[selectedNode.id]}
+					<div class="data-panel">
+						<div class="data-head">
+							<span class="lamp {tr.status === 'ok' ? 'green' : tr.status === 'filtered' ? 'amber' : tr.status === 'failed' ? 'red' : 'grey'}">{tr.status}</span>
+							{#if tr.detail}<span class="data-detail">{tr.detail}</span>{/if}
+						</div>
+						{#if tr.deliveries?.length}
+							<div class="data-dels">
+								<span class="muted">Deliveries</span>
+								{#each tr.deliveries as d}
+									<span class="pill green"><Icon name={destByKey[d]?.destination_type ?? 'deliver'} size={12} /> {destLabel(d)}</span>
+								{/each}
+							</div>
+						{/if}
+						{#if tr.input}
+							<div class="data-block">
+								<div class="db-head">
+									<span>Input data</span>
+									<CopyButton text={JSON.stringify(tr.input, null, 2)} label="Copy" small />
+								</div>
+								<pre class="data-json">{JSON.stringify(tr.input, null, 2)}</pre>
+							</div>
+						{/if}
+						{#if tr.output}
+							<div class="data-block">
+								<div class="db-head">
+									<span>{tr.type === 'transform' ? 'Output after transform' : 'Output data'}</span>
+									<CopyButton text={JSON.stringify(tr.output, null, 2)} label="Copy" small />
+								</div>
+								<pre class="data-json">{JSON.stringify(tr.output, null, 2)}</pre>
+							</div>
+						{/if}
+						{#if !tr.input && !tr.output}
+							<p class="hint">No data reached this node in the last test run.</p>
+						{/if}
+					</div>
+				{:else if selectedNode.type === 'trigger'}
 					<div class="field">
 						<label for="trig-source">Which source triggers this workflow?</label>
 						<SearchSelect
@@ -862,11 +1081,16 @@
 						</div>
 						<div class="field" style="flex: 0 1 140px">
 							<label for="delay-unit">Unit</label>
-							<select id="delay-unit" value={delayUnit(selectedNode.duration_ms)} on:change={(e) => setDelay(selectedNode, delayValue(selectedNode.duration_ms), e.currentTarget.value)}>
-								<option value="s">seconds</option>
-								<option value="m">minutes</option>
-								<option value="h">hours</option>
-							</select>
+							<SelectMenu
+								id="delay-unit"
+								value={delayUnit(selectedNode.duration_ms)}
+								options={[
+									{ value: 's', label: 'seconds' },
+									{ value: 'm', label: 'minutes' },
+									{ value: 'h', label: 'hours' }
+								]}
+								onchange={(v) => setDelay(selectedNode, delayValue(selectedNode.duration_ms), v)}
+							/>
 						</div>
 					</div>
 					<p class="hint">Suspends the execution and resumes automatically (max 7 days).</p>
@@ -908,15 +1132,14 @@
 			<div class="form-row">
 				<div class="field">
 					<label for="ver-input">Version</label>
-					<select id="ver-input" value={verInput} on:change={selectVersion}>
-						{#if versions.length}
-							{#each versions as v}
-								<option value={String(v.version)}>v{v.version} · {v.published_at ? 'published' : 'draft'}</option>
-							{/each}
-						{:else}
-							<option value="">save a draft first</option>
-						{/if}
-					</select>
+					<SelectMenu
+						id="ver-input"
+						value={verInput}
+						options={versions.length
+							? versions.map((v) => ({ value: String(v.version), label: `v${v.version} · ${v.published_at ? 'published' : 'draft'}` }))
+							: [{ value: '', label: 'save a draft first' }]}
+						onchange={(v) => (verInput = v)}
+					/>
 				</div>
 				<div class="field" style="flex: 0 1 auto; display: flex; align-items: flex-end; gap: 6px">
 					<button class="primary" on:click={publish}><Icon name="play" size={12} /> Publish</button>
@@ -1381,6 +1604,417 @@
 	.add-dash:hover {
 		background: var(--paper-2);
 		border-color: var(--ink);
+	}
+
+	/* ---------- live test animation ---------- */
+	.edge-group.active .edge-line {
+		stroke: var(--blue);
+	}
+	.edge-group.flowing .edge-line {
+		stroke: var(--blue);
+		stroke-dasharray: 7 5;
+		animation: edge-dash 0.4s linear infinite;
+	}
+	.edge-spark {
+		fill: var(--red-bright);
+		stroke: var(--paper-1);
+		stroke-width: 1.5;
+	}
+	@keyframes edge-dash {
+		to {
+			stroke-dashoffset: -12;
+		}
+	}
+	.node.run-running {
+		border-color: var(--blue);
+		box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 25%, transparent), var(--shadow-plate);
+		animation: node-live 0.8s ease-in-out infinite;
+	}
+	.node.run-ok {
+		border-color: var(--green);
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 28%, transparent), var(--shadow-plate);
+	}
+	.node.run-filtered {
+		border-color: var(--amber);
+	}
+	.node.run-failed {
+		border-color: var(--red);
+	}
+	.node.run-skipped {
+		opacity: 0.5;
+	}
+	@keyframes node-live {
+		0%,
+		100% {
+			box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent), var(--shadow-plate);
+		}
+		50% {
+			box-shadow: 0 0 0 6px color-mix(in srgb, var(--blue) 30%, transparent), var(--shadow-plate);
+		}
+	}
+	.run-badge {
+		font-family: var(--font-type);
+		font-size: 8.5px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		padding: 2px 5px;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		background: var(--paper-2);
+		color: var(--muted);
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	.run-badge.running {
+		border-color: var(--blue);
+		color: var(--blue);
+		background: var(--blue-dim);
+	}
+	.run-badge.ok {
+		border-color: var(--green);
+		color: var(--green);
+		background: var(--green-dim);
+	}
+	.run-badge.filtered {
+		border-color: var(--amber);
+		color: var(--amber);
+		background: var(--amber-dim);
+	}
+	.run-badge.failed {
+		border-color: var(--red);
+		color: var(--red);
+		background: var(--red-dim);
+	}
+	.run-badge.skipped {
+		color: var(--muted);
+	}
+	.node-peek {
+		margin: 4px 8px 0;
+		padding: 4px 6px;
+		border: 1px dashed var(--line-strong);
+		border-radius: var(--radius);
+		background: var(--paper-2);
+		font-family: var(--font-mono);
+		font-size: 9.5px;
+		line-height: 1.35;
+		color: var(--ink-dim);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.test-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 6px 14px;
+		flex-wrap: wrap;
+		margin-bottom: 10px;
+	}
+	.test-head strong {
+		margin-bottom: 0;
+	}
+	.test-panel.running {
+		box-shadow: inset 3px 0 0 var(--blue), var(--shadow-plate);
+	}
+	.trace-strip {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-bottom: 10px;
+	}
+	.trace-step {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 5px 8px;
+		background: var(--field);
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		font-family: var(--font-body);
+		font-weight: 400;
+		text-transform: none;
+		letter-spacing: 0;
+		color: var(--ink);
+		transition: border-color 0.15s, transform 0.15s, background 0.15s;
+	}
+	.trace-step:hover {
+		border-color: var(--ink);
+		transform: translateY(-1px);
+	}
+	.trace-step.running {
+		border-color: var(--blue);
+		background: var(--blue-dim);
+		animation: node-live 0.8s ease-in-out infinite;
+	}
+	.trace-step.ok {
+		border-color: var(--green);
+	}
+	.trace-step.filtered {
+		border-color: var(--amber);
+		background: var(--amber-dim);
+	}
+	.trace-step.failed {
+		border-color: var(--red);
+		background: var(--red-dim);
+	}
+	.trace-step.skipped {
+		opacity: 0.5;
+	}
+	.ts-icon {
+		display: inline-flex;
+		color: var(--muted);
+	}
+	.ts-text {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0;
+		line-height: 1.15;
+	}
+	.ts-text strong {
+		font-family: var(--font-mono);
+		font-size: 10.5px;
+		font-weight: 700;
+	}
+	.ts-text em {
+		font-style: normal;
+		font-family: var(--font-type);
+		font-size: 8.5px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.final-preview {
+		margin-top: 6px;
+	}
+	.final-preview summary {
+		cursor: pointer;
+		font-family: var(--font-type);
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--muted);
+		margin-bottom: 6px;
+	}
+	.insp-tabs {
+		display: flex;
+		gap: 4px;
+		margin: -4px 0 12px;
+		padding: 3px;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		background: var(--paper-2);
+	}
+	.insp-tabs button {
+		flex: 1;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 6px 8px;
+		border: none;
+		background: transparent;
+		color: var(--muted);
+		font-size: 10.5px;
+		box-shadow: none;
+	}
+	.insp-tabs button.on {
+		background: var(--ink);
+		color: var(--paper-1);
+	}
+	.tab-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: var(--muted);
+		display: inline-block;
+	}
+	.tab-dot.ok {
+		background: var(--green);
+	}
+	.tab-dot.filtered {
+		background: var(--amber);
+	}
+	.tab-dot.failed {
+		background: var(--red);
+	}
+	.data-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		animation: pf-rise 0.15s ease both;
+	}
+	.data-head {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+	.data-detail {
+		font-size: 11.5px;
+		color: var(--muted);
+	}
+	.data-dels {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+		align-items: center;
+		font-size: 11px;
+	}
+	.data-block {
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		background: var(--paper-2);
+		overflow: hidden;
+	}
+	.db-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+		padding: 6px 8px;
+		border-bottom: 1px solid var(--line);
+		font-family: var(--font-type);
+		font-size: 9.5px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.db-head :global(button) {
+		padding: 3px 5px;
+		font-size: 9px;
+	}
+	.data-json {
+		margin: 0;
+		padding: 8px;
+		font-family: var(--font-mono);
+		font-size: 11px;
+		line-height: 1.45;
+		color: var(--ink);
+		background: var(--field);
+		overflow-x: auto;
+		max-height: 220px;
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+
+	.live-bar {
+		display: flex;
+		align-items: flex-end;
+		gap: 8px;
+		flex-wrap: wrap;
+		padding: 8px 10px;
+		margin-bottom: 10px;
+		border: 1px solid var(--line-strong);
+		border-top: 2px solid var(--blue);
+		border-radius: var(--radius-lg);
+		background: var(--paper-2);
+	}
+	.live-title {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		font-family: var(--font-display);
+		font-size: 12px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: var(--blue);
+		padding-bottom: 6px;
+		white-space: nowrap;
+	}
+	.live-field {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		flex: 1 1 140px;
+		min-width: 110px;
+	}
+	.live-field label,
+	.payload-pop-body label {
+		margin: 0;
+		font-size: 9.5px;
+	}
+	.live-field input {
+		padding: 6px 8px;
+		font-size: 11.5px;
+	}
+	.payload-pop {
+		position: relative;
+		flex: 0 0 auto;
+	}
+	.payload-pop summary {
+		list-style: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 7px 9px;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		background: var(--field);
+		font-family: var(--font-type);
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		color: var(--ink-dim);
+		cursor: pointer;
+		user-select: none;
+	}
+	.payload-pop summary::-webkit-details-marker {
+		display: none;
+	}
+	.payload-pop[open] summary {
+		border-color: var(--blue);
+		color: var(--blue);
+		background: var(--blue-dim);
+	}
+	.payload-pop-body {
+		position: absolute;
+		z-index: 90;
+		top: calc(100% + 6px);
+		right: 0;
+		width: min(440px, 80vw);
+		padding: 10px;
+		border: 1.5px solid var(--ink);
+		border-radius: var(--radius-lg);
+		background: var(--paper-1);
+		box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		animation: pf-rise 0.14s ease both;
+	}
+	.payload-pop-body textarea {
+		font-size: 11.5px;
+		line-height: 1.45;
+	}
+	.live-run {
+		white-space: nowrap;
+		padding: 8px 12px;
+		font-size: 12px;
+	}
+	.live-run:disabled {
+		opacity: 0.7;
+	}
+	.live-running {
+		font-family: var(--font-type);
+		font-size: 9.5px;
+		font-weight: 700;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--blue);
+		padding-bottom: 8px;
+		animation: live-blink 0.9s steps(2, end) infinite;
+	}
+	@keyframes live-blink {
+		50% {
+			opacity: 0.35;
+		}
 	}
 	.test-result {
 		margin-top: 12px;

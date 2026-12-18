@@ -1,6 +1,7 @@
 <script>
 	import { OPERATORS, FIELD_SUGGESTIONS } from '$lib/connector-schemas.js';
 	import Icon from './Icon.svelte';
+	import SelectMenu from './SelectMenu.svelte';
 
 	let {
 		conditions = $bindable([]),
@@ -76,16 +77,14 @@
 				/>
 			</div>
 			<div class="cb-op">
-				<label class="sr-only" for={`${listId}-o-${i}`}>Operator</label>
-				<select
+				<SelectMenu
 					id={`${listId}-o-${i}`}
+					compact={compact}
+					ariaLabel="Operator"
 					value={c.operator ?? 'equals'}
-					on:change={(e) => update(i, { operator: e.currentTarget.value })}
-				>
-					{#each OPERATORS as op}
-						<option value={op.value}>{op.label}</option>
-					{/each}
-				</select>
+					options={OPERATORS.map((op) => ({ value: op.value, label: op.label }))}
+					onchange={(v) => update(i, { operator: v })}
+				/>
 			</div>
 			{#if c.operator !== 'exists' && c.operator !== 'not_exists'}
 				<div class="cb-val">

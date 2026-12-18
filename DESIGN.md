@@ -208,6 +208,8 @@ The system is flat print with one shallow plate shadow; depth comes from paper c
 - **Condition & transform builders** — every operator is a labeled select with a plain-language hint (`equals — Exact match`, `is one of — Comma-separated list`), free-text paths get datalist suggestions, and transform rows swap inputs based on the chosen op instead of exposing JSON.
 - **Live routing board** — animated dashed wires and a red stepping pulse connect source cards through bus lines to route cards and destination rails; every card expands in place to show metadata and a `Configure →` link, and unconnected sources/destinations are called out.
 - **Workflow graph canvas** — dotted field, draggable node cards with input/output ports, drag-from-port bezier connections with arrowheads, fan-out/fan-in edges, branch ports on Switch cards, palette drag/drop, zoom/fit/pan, click-to-select node/edge inspector, and keyboard `Delete`/`Esc`.
+- **Workflow live test** — a compact live bar above the canvas (event type, subject, payload popover, `Run live test`) streams the dry-run trace through the graph: active edges turn blue, animate dash + spark, each node steps through running (pulsing ring) → ok/filtered/skipped/failed badge with a data peek, and the inspector exposes Config / Data tabs with copyable input, output and delivery lists. The trace strip below the canvas lists each step and jumps to its data.
+- **Dropdowns** — every select in the app uses the design-system `SelectMenu` (compact, keyboard navigable, paper plate trigger with 2px keyline bottom and check-marked menu) or `SearchSelect` when filtering is needed; native `<select>` chrome is not used in the dashboard.
 - **Theme & copy affordances** — single theme toggle with sun/moon icon, copy buttons that flip to a green check for 1.6s, and inline status flashes that auto-clear after ~2.6s.
 
 ## Do's and Don'ts
@@ -234,3 +236,4 @@ The system is flat print with one shallow plate shadow; depth comes from paper c
 - **Don't** soften motion into eased bobbing; the hero pulse and ring use stepped (`steps()`) timing and respect `prefers-reduced-motion`.
 - **Don't** add third-party font or icon requests; fonts are self-hosted in `apps/web/static/fonts/` and marks are drawn in CSS/SVG.
 - **Don't** leave a data table or form as the only representation of a pipeline: draw the flow (Overview board, Routes flow strip, Workflow canvas).
+- **Don't** fall back to native `<select>` elements; use `SelectMenu` / `SearchSelect` so dropdown menus keep the paper-plate, keyline and red-pencil active styling.

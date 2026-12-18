@@ -5,6 +5,7 @@
 	import { user as userStore } from '$lib/session.js';
 	import Icon from '$lib/components/Icon.svelte';
 	import CopyButton from '$lib/components/CopyButton.svelte';
+	import SelectMenu from '$lib/components/SelectMenu.svelte';
 
 	let projects = [];
 	let members = [];
@@ -201,11 +202,12 @@
 			</div>
 			<div class="field" style="flex: 0 0 160px">
 				<label for="env-project">Project</label>
-				<select id="env-project" bind:value={newEnvProjectId}>
-					{#each projects as p}
-						<option value={p.ID}>{p.Name}</option>
-					{/each}
-				</select>
+				<SelectMenu
+					id="env-project"
+					value={newEnvProjectId}
+					options={projects.map((p) => ({ value: p.ID, label: p.Name }))}
+					onchange={(v) => (newEnvProjectId = v)}
+				/>
 			</div>
 			<button class="primary" on:click={createEnvironment} disabled={!newEnvName || !newEnvProjectId}><Icon name="plus" size={13} /> Create</button>
 		</div>
@@ -260,11 +262,12 @@
 		</div>
 		<div class="field" style="flex: 0 0 150px">
 			<label for="invite-role">Role</label>
-			<select id="invite-role" bind:value={inviteRole}>
-				<option value="admin">admin</option>
-				<option value="developer">developer</option>
-				<option value="viewer">viewer</option>
-			</select>
+			<SelectMenu
+				id="invite-role"
+				value={inviteRole}
+				options={['admin', 'developer', 'viewer']}
+				onchange={(v) => (inviteRole = v)}
+			/>
 		</div>
 		<button class="primary" on:click={invite} disabled={!inviteEmail || inviting}>
 			<Icon name="link" size={13} /> {inviting ? 'Sending…' : email.configured ? 'Send invite email' : 'Create invite link'}
@@ -319,11 +322,16 @@
 		</div>
 		<div class="field" style="flex: 0 1 190px">
 			<label for="smtp-enc">Encryption</label>
-			<select id="smtp-enc" bind:value={email.encryption}>
-				<option value="starttls">STARTTLS (587)</option>
-				<option value="ssl">Implicit TLS / SSL (465)</option>
-				<option value="none">None (plain, dev only)</option>
-			</select>
+			<SelectMenu
+				id="smtp-enc"
+				value={email.encryption}
+				options={[
+					{ value: 'starttls', label: 'STARTTLS (587)' },
+					{ value: 'ssl', label: 'Implicit TLS / SSL (465)' },
+					{ value: 'none', label: 'None (plain, dev only)' }
+				]}
+				onchange={(v) => (email = { ...email, encryption: v })}
+			/>
 		</div>
 	</div>
 	<div class="form-row">

@@ -521,3 +521,146 @@ func dryGraph(def Definition, working map[string]any, eventType, subject, source
 	}
 	return working, dests, nil
 }
+
+// TraceStep is one node's live-test result: what went in, what came out and
+// why. Shape matches the workflow builder's node ids (trigger is "trigger").
+type TraceStep struct {
+	ID         string          `json:"id"`
+	Type       string          `json:"type"`
+	Status     string          `json:"status"` // ok | filtered | skipped | failed
+	Label      string          `json:"label,omitempty"`
+	Input      json.RawMessage `json:"input,omitempty"`
+	Output     json.RawMessage `json:"output,omitempty"`
+	Deliveries []string        `json:"deliveries,omitempty"`
+	Detail     string          `json:"detail,omitempty"`
+}
+
+// MatchTriggerForTest evaluates only the trigger's conditions against a
+// sample event (the source binding is ignored so a saved source-scoped
+// workflow can still be tested with synthetic data).
+func MatchTriggerForTest(d Definition, raw []byte, eventType, subject string) bool {
+	return routing.MatchAll(d.Trigger.Conditions, json.RawMessage(raw), eventType, subject, "")
+}
+
+// DryRunDetailed is DryRun plus a per-node trace and the list of active edge
+// indexes for the builder's live-test animation.
+func DryRunDetailed(def Definition, raw []byte, eventType, subject, sourceKey string) (matched bool, preview []byte, dests []string, trace []TraceStep, activeEdges []int, err error) {
+	var doc any
+	if uerr := json.Unmarshal(raw, &doc); uerr != nil {
+		return false, nil, nil, nil, nil, fmt.Errorf("invalid payload: %w", uerr)
+	}
+	working, ok := doc.(map[string]any)
+	if !ok {
+		return false, nil, nil, nil, nil, fmt.Errorf("payload must be a JSON object")
+	}
+	if !routing.MatchAll(def.Trigger.Conditions, json.RawMessage(raw), eventType, subject, sourceKey) {
+		return false, nil, nil, []TraceStep{{ID: "trigger", Type: "trigger", Status: "filtered", Input: json.RawMessage(raw), Detail: "trigger conditions did not match"}}, []int{}, nil
+	}
+	trace = []TraceStep{{ID: "trigger", Type: "trigger", Status: "ok", Input: json.RawMessage(raw), Detail: "event accepted by trigger"}}
+	if !def.IsGraph() {
+		w2, d2, derr := drySteps(working, def.Steps, eventType, subject, sourceKey, dests)
+		if derr != nil {
+			return true, nil, nil, trace, []int{}, derr
+		}
+		return true, mustJSON(w2), d2, trace, []int{}, nil
+	}
+	order := graphTopo(def)
+	incoming, outgoing := graphIndex(def)
+	edgeActive := map[string]bool{}
+	dests = []string{}
+	for _, n := range order {
+		run := false
+		for _, ge := range incoming[n.ID] {
+			if ge.e.From == "trigger" || edgeActive[edgeKey(ge.idx)] {
+				run = true
+				break
+			}
+		}
+		setOut := func(active bool, chosen string) {
+			for _, ge := range outgoing[n.ID] {
+				on := active
+				if active && n.Type == "switch" {
+					on = ge.e.Branch == chosen
+				}
+				edgeActive[edgeKey(ge.idx)] = on
+			}
+		}
+		if !run {
+			setOut(false, "")
+			trace = append(trace, TraceStep{ID: n.ID, Type: n.Type, Label: n.Label, Status: "skipped", Detail: "branch not taken"})
+			continue
+		}
+		inputRaw := append([]byte(nil), mustJSON(working)...)
+		step := TraceStep{ID: n.ID, Type: n.Type, Label: n.Label, Status: "ok", Input: json.RawMessage(inputRaw)}
+		switch n.Type {
+		case "filter":
+			if routing.MatchAll(n.Conditions, mustJSON(working), eventType, subject, sourceKey) {
+				step.Detail = "conditions matched"
+				setOut(true, "")
+			} else {
+				step.Status = "filtered"
+				step.Detail = "conditions did not match — branch stopped"
+				setOut(false, "")
+			}
+		case "transform":
+			shaped, _, terr := transformation.Apply(mustJSON(working), n.Ops)
+			if terr != nil {
+				step.Status = "failed"
+				step.Detail = terr.Error()
+				step.Output = json.RawMessage(inputRaw)
+				trace = append(trace, step)
+				setOut(false, "")
+				activeEdges = collectActiveEdges(def, edgeActive)
+				return true, nil, dests, trace, activeEdges, terr
+			}
+			var next map[string]any
+			if uerr := json.Unmarshal(shaped, &next); uerr != nil {
+				step.Status = "failed"
+				step.Detail = uerr.Error()
+				trace = append(trace, step)
+				activeEdges = collectActiveEdges(def, edgeActive)
+				return true, nil, dests, trace, activeEdges, uerr
+			}
+			working = next
+			step.Detail = fmt.Sprintf("%d op(s) applied", len(n.Ops))
+			setOut(true, "")
+		case "deliver":
+			dests = append(dests, n.Destination)
+			step.Deliveries = []string{n.Destination}
+			step.Detail = "would deliver current payload"
+			setOut(true, "")
+		case "delay":
+			step.Detail = fmt.Sprintf("waits %s", time.Duration(n.DurationMs)*time.Millisecond)
+			setOut(true, "")
+		case "switch":
+			chosen := "default"
+			for ci, c := range n.Cases {
+				if routing.MatchAll(c.When, mustJSON(working), eventType, subject, sourceKey) {
+					chosen = "case:" + strconv.Itoa(ci)
+					break
+				}
+			}
+			step.Detail = "branch: " + chosen
+			setOut(true, chosen)
+		default:
+			step.Status = "failed"
+			step.Detail = "unknown node type"
+			setOut(false, "")
+		}
+		step.Output = json.RawMessage(append([]byte(nil), mustJSON(working)...))
+		trace = append(trace, step)
+	}
+	activeEdges = collectActiveEdges(def, edgeActive)
+	return true, mustJSON(working), dests, trace, activeEdges, nil
+}
+
+func collectActiveEdges(def Definition, edgeActive map[string]bool) []int {
+	out := []int{}
+	for i, e := range def.Edges {
+		on := e.From == "trigger" || edgeActive[edgeKey(i)]
+		if on {
+			out = append(out, i)
+		}
+	}
+	return out
+}

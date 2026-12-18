@@ -354,15 +354,18 @@ func testWorkflow(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "stored definition corrupt"})
 			return
 		}
-		matched, preview, dests, err := workflow.DryRun(def, in.Payload, in.EventType, in.Subject, "test")
-		if err != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"matched": false, "error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		matched, preview, dests, trace, activeEdges, derr := workflow.DryRunDetailed(def, in.Payload, in.EventType, in.Subject, "test")
+		resp := map[string]any{
 			"matched": matched, "version": ver,
-			"preview": json.RawMessage(preview), "would_deliver": dests,
-		})
+			"would_deliver": dests, "trace": trace, "active_edges": activeEdges,
+		}
+		if len(preview) > 0 {
+			resp["preview"] = json.RawMessage(preview)
+		}
+		if derr != nil {
+			resp["error"] = derr.Error()
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
 
