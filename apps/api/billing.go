@@ -554,6 +554,14 @@ func dokuCheckout(pool *pgxpool.Pool) http.HandlerFunc {
 			Name:            name,
 			ReturnURL:       returnURL,
 			NotificationURL: returnURL,
+			LineItems: []billing.DokuLineItem{{
+				ID:       "payloadfox-" + in.PlanCode + "-monthly",
+				Name:     fmt.Sprintf("PayloadFox %s Plan (1 month)", planName),
+				Quantity: 1,
+				Price:    *priceIDR,
+				SKU:      "pf-" + in.PlanCode + "-monthly",
+				Category: "digital-content",
+			}},
 		})
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "doku payment intent failed"})

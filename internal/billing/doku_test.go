@@ -71,6 +71,10 @@ func TestDokuCreatePayment(t *testing.T) {
 		Name:            "Ada",
 		ReturnURL:       "https://api.example.test/v1/billing/doku/webhook",
 		NotificationURL: "https://api.example.test/v1/billing/doku/webhook",
+		LineItems: []DokuLineItem{{
+			ID: "payloadfox-starter-monthly", Name: "PayloadFox Starter Plan (1 month)",
+			Quantity: 1, Price: 315000, SKU: "pf-starter-monthly", Category: "digital-content",
+		}},
 	})
 	if err != nil || id != "sess-123" || !strings.HasPrefix(u, "https://sandbox.doku.com/checkout-link-v2/") {
 		t.Fatalf("got %q %q %v", id, u, err)
@@ -101,6 +105,22 @@ func TestDokuCreatePayment(t *testing.T) {
 	}
 	if order["auto_redirect"] != true {
 		t.Errorf("auto_redirect must be true, got %v", order["auto_redirect"])
+	}
+	// line_items carry the item detail to DOKU Checkout (name, qty, price, sku).
+	li, _ := order["line_items"].([]any)
+	if len(li) != 1 {
+		t.Fatalf("line_items = %v, want 1 item", order["line_items"])
+	}
+	item, _ := li[0].(map[string]any)
+	if str(item, "id") != "payloadfox-starter-monthly" || str(item, "name") != "PayloadFox Starter Plan (1 month)" ||
+		str(item, "sku") != "pf-starter-monthly" || str(item, "category") != "digital-content" {
+		t.Errorf("bad line item %v", item)
+	}
+	if q, _ := item["quantity"].(float64); int(q) != 1 {
+		t.Errorf("line item quantity = %v, want 1", item["quantity"])
+	}
+	if p, _ := item["price"].(float64); int64(p) != 315000 {
+		t.Errorf("line item price = %v, want 315000", item["price"])
 	}
 	pay, _ := seen.body["payment"].(map[string]any)
 	if v, _ := pay["payment_due_date"].(float64); int(v) != 60 {

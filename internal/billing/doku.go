@@ -93,15 +93,28 @@ func (d *DokuClient) now() time.Time {
 	return time.Now()
 }
 
+// DokuLineItem is one order.line_items entry. DOKU Checkout shows these on the
+// payment page and the receipt; price*quantity must equal order.amount. Some
+// channels (Jenius, Kredivo, Indodana, KKI, Akulaku, Allobank) require them.
+type DokuLineItem struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Quantity int    `json:"quantity"`
+	Price    int64  `json:"price"`
+	SKU      string `json:"sku,omitempty"`
+	Category string `json:"category,omitempty"`
+}
+
 // DokuPaymentParams describes one IDR charge for a subscription plan.
 type DokuPaymentParams struct {
 	InvoiceID       string // ours; alphanumeric ≤30 chars (credit-card channel limit); webhook match key
 	AmountIDR       int64  // whole rupiah, not cents
-	Description     string // shown to the payer (kept for line-item style messages)
+	Description     string // fallback line-item name when LineItems is empty
 	Email           string
 	Name            string
 	ReturnURL       string // browser lands here after paying ("Back to Merchant")
 	NotificationURL string // optional per-request override of the notification URL
+	LineItems       []DokuLineItem
 }
 
 // DokuDigest returns base64(sha256(raw)) — the "Digest" signature component.
@@ -180,6 +193,16 @@ func (d *DokuClient) CreatePayment(ctx context.Context, p DokuPaymentParams) (pa
 	}
 	if p.ReturnURL != "" {
 		order["callback_url"] = p.ReturnURL
+	}
+	// line_items: send the item detail so the hosted page and the receipt
+	// show what was bought (not just a bare amount). Fall back to a single
+	// item built from the description when the caller didn't provide any.
+	items := p.LineItems
+	if len(items) == 0 && p.Description != "" {
+		items = []DokuLineItem{{ID: p.InvoiceID, Name: p.Description, Quantity: 1, Price: p.AmountIDR}}
+	}
+	if len(items) > 0 {
+		order["line_items"] = items
 	}
 	body := map[string]any{
 		"order":   order,
