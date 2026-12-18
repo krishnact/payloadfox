@@ -20,6 +20,7 @@ import (
 
 	"github.com/stacklab-cs/payloadfox/internal/connector"
 	"github.com/stacklab-cs/payloadfox/internal/delivery"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 )
 
 func readBody(w http.ResponseWriter, r *http.Request, max int64) ([]byte, bool) {
@@ -178,13 +179,28 @@ func createSource(pool *pgxpool.Pool) http.HandlerFunc {
 				return
 			}
 		}
+		encEP, err := secrets.Encrypt([]byte(ep), secrets.AADSourceEndpoint)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
+		encAuth, err := secrets.EncryptJSONB([]byte(toJSON(auth)), secrets.AADSourceAuth)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
+		encSig, err := secrets.EncryptJSONB([]byte(toJSON(sig)), secrets.AADSourceSignature)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
 		var id string
 		err = pool.QueryRow(r.Context(), `
-			INSERT INTO sources (environment_id, name, public_key, source_type, endpoint_key,
+			INSERT INTO sources (environment_id, name, public_key, source_type, endpoint_key, endpoint_key_hash,
 			                     auth_config, signature_config, rate_limit_config, allowed_methods, status)
-			VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11)
 			RETURNING id::text
-		`, envID(r), in.Name, pub, stype, ep, toJSON(auth), toJSON(sig), toJSON(rl), toJSON(allowed), status).Scan(&id)
+		`, envID(r), in.Name, pub, stype, encEP, secrets.KeyHash(ep), encAuth, encSig, toJSON(rl), toJSON(allowed), status).Scan(&id)
 		if err != nil {
 			var pg *pgconn.PgError
 			if errors.As(err, &pg) && pg.Code == "23505" {
@@ -220,7 +236,13 @@ func getSource(pool *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
-func fetchSource(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[string]any, error) {
+type sourceRow struct {
+	ID, Name, PublicKey, SourceType, EndpointKey, Status string
+	Auth, Sig, RateLimit, AllowedRaw                     []byte
+	Allowed                                              []string
+}
+
+func fetchSourceRaw(ctx context.Context, pool *pgxpool.Pool, env, ref string) (*sourceRow, error) {
 	var id, name, pub, stype, ep, status string
 	var auth, sig, rl, allowedRaw []byte
 	err := pool.QueryRow(ctx, `
@@ -231,17 +253,42 @@ func fetchSource(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[
 	if err != nil {
 		return nil, err
 	}
+	epPlain, err := secrets.Decrypt(ep, secrets.AADSourceEndpoint)
+	if err != nil {
+		return nil, err
+	}
+	auth, err = secrets.DecryptJSONB(auth, secrets.AADSourceAuth)
+	if err != nil {
+		return nil, err
+	}
+	sig, err = secrets.DecryptJSONB(sig, secrets.AADSourceSignature)
+	if err != nil {
+		return nil, err
+	}
 	allowed := []string{}
 	if len(allowedRaw) > 0 {
 		_ = json.Unmarshal(allowedRaw, &allowed)
 	}
+	return &sourceRow{
+		ID: id, Name: name, PublicKey: pub, SourceType: stype, EndpointKey: string(epPlain),
+		Status: status, Auth: auth, Sig: sig, RateLimit: rl, AllowedRaw: allowedRaw, Allowed: allowed,
+	}, nil
+}
+
+// fetchSource returns the API-facing (masked) source detail.
+func fetchSource(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[string]any, error) {
+	r, err := fetchSourceRaw(ctx, pool, env, ref)
+	if err != nil {
+		return nil, err
+	}
+	sigKeys := map[string]bool{"secret": true, "server_key": true}
 	return map[string]any{
-		"id": id, "name": name, "public_key": pub, "source_type": stype,
-		"endpoint_key": ep, "status": status,
-		"auth_config":       json.RawMessage(auth),
-		"signature_config":  json.RawMessage(sig),
-		"rate_limit_config": json.RawMessage(rl),
-		"allowed_methods":   allowed,
+		"id": r.ID, "name": r.Name, "public_key": r.PublicKey, "source_type": r.SourceType,
+		"endpoint_key": r.EndpointKey, "status": r.Status,
+		"auth_config":       maskJSONObject(r.Auth, sourceAuthSecretKeys(), false),
+		"signature_config":  maskJSONObject(r.Sig, sigKeys, false),
+		"rate_limit_config": json.RawMessage(r.RateLimit),
+		"allowed_methods":   r.Allowed,
 	}, nil
 }
 
@@ -296,19 +343,64 @@ func patchSource(pool *pgxpool.Pool) http.HandlerFunc {
 			args = append(args, toJSON(allowed))
 			sets = append(sets, "allowed_methods = "+ph()+"::jsonb")
 		}
-		for key, raw := range map[string]json.RawMessage{
-			"auth_config": in.Auth, "signature_config": in.Signature, "rate_limit_config": in.RateLimit,
-		} {
-			if len(raw) == 0 {
-				continue
+		if len(in.Auth) > 0 || len(in.Signature) > 0 {
+			cur, cerr := fetchSourceRaw(r.Context(), pool, envID(r), ref)
+			if cerr != nil {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": "source not found"})
+				return
 			}
-			v, good := jsonObject(raw, true)
+			if len(in.Auth) > 0 {
+				v, good := jsonObject(in.Auth, true)
+				if !good || v == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "auth_config must be a JSON object"})
+					return
+				}
+				m, _ := v.(map[string]any)
+				typ, _ := m["type"].(string)
+				merged, merr := mergeMaskedObject(cur.Auth, []byte(toJSON(v)), sourceAuthSecretKeys(), false, typ != "none")
+				if merr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid auth_config"})
+					return
+				}
+				enc, eerr := secrets.EncryptJSONB(merged, secrets.AADSourceAuth)
+				if eerr != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+					return
+				}
+				args = append(args, enc)
+				sets = append(sets, "auth_config = "+ph()+"::jsonb")
+			}
+			if len(in.Signature) > 0 {
+				v, good := jsonObject(in.Signature, true)
+				if !good || v == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "signature_config must be a JSON object"})
+					return
+				}
+				m, _ := v.(map[string]any)
+				typ, _ := m["type"].(string)
+				keys := map[string]bool{"secret": true, "server_key": true}
+				merged, merr := mergeMaskedObject(cur.Sig, []byte(toJSON(v)), keys, false, typ != "none")
+				if merr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid signature_config"})
+					return
+				}
+				enc, eerr := secrets.EncryptJSONB(merged, secrets.AADSourceSignature)
+				if eerr != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+					return
+				}
+				args = append(args, enc)
+				sets = append(sets, "signature_config = "+ph()+"::jsonb")
+			}
+		}
+		if len(in.RateLimit) > 0 {
+			v, good := jsonObject(in.RateLimit, true)
 			if !good || v == nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": key + " must be a JSON object"})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "rate_limit_config must be a JSON object"})
 				return
 			}
 			args = append(args, toJSON(v))
-			sets = append(sets, key+" = "+ph()+"::jsonb")
+			sets = append(sets, "rate_limit_config = "+ph()+"::jsonb")
 		}
 		if len(sets) == 0 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "nothing to update"})
@@ -377,10 +469,27 @@ func rotateSourceSecret(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "key generation failed"})
 			return
 		}
+		cur, cerr := fetchSourceRaw(r.Context(), pool, envID(r), ref)
+		if cerr != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "source not found"})
+			return
+		}
+		cfg, _ := decodeObj(cur.Auth)
+		cfg["type"] = "secret"
+		if h, _ := cfg["header"].(string); h == "" {
+			cfg["header"] = "X-Webhook-Secret"
+		}
+		cfg["secret"] = secret
+		merged, _ := json.Marshal(cfg)
+		enc, eerr := secrets.EncryptJSONB(merged, secrets.AADSourceAuth)
+		if eerr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
 		tag, err := pool.Exec(r.Context(), `
-			UPDATE sources SET auth_config = COALESCE(auth_config, '{}'::jsonb) || $3::jsonb, updated_at = now()
+			UPDATE sources SET auth_config = $3::jsonb, updated_at = now()
 			WHERE environment_id = $1::uuid AND (id::text = $2 OR public_key = $2)
-		`, envID(r), ref, `{"secret":`+quoteJSON(secret)+`}`)
+		`, envID(r), ref, enc)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "rotation failed"})
 			return
@@ -549,6 +658,21 @@ func createDestination(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "key generation failed"})
 			return
 		}
+		encTarget, err := secrets.EncryptJSONB([]byte(toJSON(target)), secrets.AADDestTarget)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
+		encAuth, err := secrets.EncryptJSONB([]byte(toJSON(auth)), secrets.AADDestAuth)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
+		encHeaders, err := secrets.EncryptJSONB([]byte(toJSON(headers)), secrets.AADDestHeaders)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
 		var id string
 		err = pool.QueryRow(r.Context(), `
 			INSERT INTO destinations (environment_id, name, public_key, destination_type, target_config,
@@ -556,7 +680,7 @@ func createDestination(pool *pgxpool.Pool) http.HandlerFunc {
 			                          transform_config, status)
 			VALUES ($1::uuid, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10::jsonb, $11::jsonb, $12)
 			RETURNING id::text
-		`, envID(r), in.Name, pub, dtype, toJSON(target), toJSON(auth), toJSON(headers),
+		`, envID(r), in.Name, pub, dtype, encTarget, encAuth, encHeaders,
 			toJSON(retry), timeout, toJSON(rl), string(tfRaw), status).Scan(&id)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "create failed"})
@@ -587,6 +711,7 @@ func listDestinations(pool *pgxpool.Pool) http.HandlerFunc {
 			if err := rows.Scan(&id, &name, &pub, &dtype, &status, &target); err != nil {
 				continue
 			}
+			target, _ = secrets.DecryptJSONB(target, secrets.AADDestTarget)
 			out = append(out, map[string]any{
 				"id": id, "name": name, "public_key": pub,
 				"destination_type": dtype, "status": status,
@@ -608,28 +733,51 @@ func getDestination(pool *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
-func fetchDestination(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[string]any, error) {
-	var id, name, pub, dtype, status string
-	var timeout int
-	var target, auth, headers, retry, rl, tf []byte
+type destRawRow struct {
+	ID, Name, PublicKey, Type, Status string
+	Timeout                           int
+	Target, Auth, Headers, Retry      []byte
+	RateLimit, Transform              []byte
+}
+
+func fetchDestinationRaw(ctx context.Context, pool *pgxpool.Pool, env, ref string) (*destRawRow, error) {
+	var r destRawRow
 	err := pool.QueryRow(ctx, `
 		SELECT id::text, name, public_key, destination_type, status, timeout_ms,
 		       target_config, auth_config, headers, retry_policy, rate_limit_config, transform_config
 		FROM destinations WHERE environment_id = $1::uuid AND (id::text = $2 OR public_key = $2)
-	`, env, ref).Scan(&id, &name, &pub, &dtype, &status, &timeout,
-		&target, &auth, &headers, &retry, &rl, &tf)
+	`, env, ref).Scan(&r.ID, &r.Name, &r.PublicKey, &r.Type, &r.Status, &r.Timeout,
+		&r.Target, &r.Auth, &r.Headers, &r.Retry, &r.RateLimit, &r.Transform)
+	if err != nil {
+		return nil, err
+	}
+	if r.Target, err = secrets.DecryptJSONB(r.Target, secrets.AADDestTarget); err != nil {
+		return nil, err
+	}
+	if r.Auth, err = secrets.DecryptJSONB(r.Auth, secrets.AADDestAuth); err != nil {
+		return nil, err
+	}
+	if r.Headers, err = secrets.DecryptJSONB(r.Headers, secrets.AADDestHeaders); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// fetchDestination returns the API-facing (masked) destination detail.
+func fetchDestination(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[string]any, error) {
+	r, err := fetchDestinationRaw(ctx, pool, env, ref)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"id": id, "name": name, "public_key": pub, "destination_type": dtype,
-		"status": status, "timeout_ms": timeout,
-		"target_config":     json.RawMessage(target),
-		"auth_config":       json.RawMessage(auth),
-		"headers":           json.RawMessage(headers),
-		"retry_policy":      json.RawMessage(retry),
-		"rate_limit_config": json.RawMessage(rl),
-		"transform_config":  json.RawMessage(tf),
+		"id": r.ID, "name": r.Name, "public_key": r.PublicKey, "destination_type": r.Type,
+		"status": r.Status, "timeout_ms": r.Timeout,
+		"target_config":     maskJSONObject(r.Target, secretKeysForDest(r.Type), false),
+		"auth_config":       maskJSONObject(r.Auth, map[string]bool{"token": true, "secret": true, "password": true}, false),
+		"headers":           maskJSONObject(r.Headers, nil, true),
+		"retry_policy":      json.RawMessage(r.Retry),
+		"rate_limit_config": json.RawMessage(r.RateLimit),
+		"transform_config":  json.RawMessage(r.Transform),
 	}, nil
 }
 
@@ -681,20 +829,90 @@ func patchDestination(pool *pgxpool.Pool) http.HandlerFunc {
 			args = append(args, *in.TimeoutMs)
 			sets = append(sets, "timeout_ms = "+ph())
 		}
-		for key, raw := range map[string]json.RawMessage{
-			"target_config": in.Target, "auth_config": in.Auth, "headers": in.Headers,
-			"retry_policy": in.Retry, "rate_limit_config": in.RateLimit,
-		} {
-			if len(raw) == 0 {
-				continue
+		if len(in.Target) > 0 || len(in.Auth) > 0 || len(in.Headers) > 0 {
+			cur, cerr := fetchDestinationRaw(r.Context(), pool, envID(r), ref)
+			if cerr != nil {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": "destination not found"})
+				return
 			}
-			v, good := jsonObject(raw, true)
+			if len(in.Target) > 0 {
+				v, good := jsonObject(in.Target, true)
+				if !good || v == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "target_config must be a JSON object"})
+					return
+				}
+				merged, merr := mergeMaskedObject(cur.Target, []byte(toJSON(v)), secretKeysForDest(cur.Type), false, true)
+				if merr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid target_config"})
+					return
+				}
+				enc, eerr := secrets.EncryptJSONB(merged, secrets.AADDestTarget)
+				if eerr != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+					return
+				}
+				args = append(args, enc)
+				sets = append(sets, "target_config = "+ph()+"::jsonb")
+			}
+			if len(in.Auth) > 0 {
+				v, good := jsonObject(in.Auth, true)
+				if !good || v == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "auth_config must be a JSON object"})
+					return
+				}
+				m, _ := v.(map[string]any)
+				typ, _ := m["type"].(string)
+				merged, merr := mergeMaskedObject(cur.Auth, []byte(toJSON(v)),
+					map[string]bool{"token": true, "secret": true, "password": true}, false, typ != "none")
+				if merr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid auth_config"})
+					return
+				}
+				enc, eerr := secrets.EncryptJSONB(merged, secrets.AADDestAuth)
+				if eerr != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+					return
+				}
+				args = append(args, enc)
+				sets = append(sets, "auth_config = "+ph()+"::jsonb")
+			}
+			if len(in.Headers) > 0 {
+				v, good := jsonObject(in.Headers, true)
+				if !good || v == nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "headers must be a JSON object"})
+					return
+				}
+				merged, merr := mergeMaskedObject(cur.Headers, []byte(toJSON(v)), nil, true, true)
+				if merr != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid headers"})
+					return
+				}
+				enc, eerr := secrets.EncryptJSONB(merged, secrets.AADDestHeaders)
+				if eerr != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+					return
+				}
+				args = append(args, enc)
+				sets = append(sets, "headers = "+ph()+"::jsonb")
+			}
+		}
+		if len(in.Retry) > 0 {
+			v, good := jsonObject(in.Retry, true)
 			if !good || v == nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": key + " must be a JSON object"})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "retry_policy must be a JSON object"})
 				return
 			}
 			args = append(args, toJSON(v))
-			sets = append(sets, key+" = "+ph()+"::jsonb")
+			sets = append(sets, "retry_policy = "+ph()+"::jsonb")
+		}
+		if len(in.RateLimit) > 0 {
+			v, good := jsonObject(in.RateLimit, true)
+			if !good || v == nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "rate_limit_config must be a JSON object"})
+				return
+			}
+			args = append(args, toJSON(v))
+			sets = append(sets, "rate_limit_config = "+ph()+"::jsonb")
 		}
 		if len(in.Transform) > 0 {
 			if !json.Valid(in.Transform) {
@@ -756,6 +974,18 @@ func testDestination(pool *pgxpool.Pool) http.HandlerFunc {
 		sender, ok := connector.Get(dtype)
 		if !ok {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown destination type"})
+			return
+		}
+		if target, err = secrets.DecryptJSONB(target, secrets.AADDestTarget); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not decrypt destination credentials"})
+			return
+		}
+		if auth, err = secrets.DecryptJSONB(auth, secrets.AADDestAuth); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not decrypt destination credentials"})
+			return
+		}
+		if headers, err = secrets.DecryptJSONB(headers, secrets.AADDestHeaders); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not decrypt destination credentials"})
 			return
 		}
 		var targetCfg, authCfg map[string]any
@@ -829,8 +1059,8 @@ func resolveSource(ctx context.Context, pool *pgxpool.Pool, env, ref string) (st
 	var id string
 	err := pool.QueryRow(ctx, `
 		SELECT id::text FROM sources
-		WHERE environment_id = $1::uuid AND (id::text = $2 OR public_key = $2 OR endpoint_key = $2)
-	`, env, ref).Scan(&id)
+		WHERE environment_id = $1::uuid AND (id::text = $2 OR public_key = $2 OR endpoint_key_hash = $3)
+	`, env, ref, secrets.KeyHash(ref)).Scan(&id)
 	return id, err
 }
 
@@ -996,6 +1226,9 @@ func fetchRoute(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[s
 	if err != nil {
 		return nil, err
 	}
+	if dec, derr := secrets.Decrypt(srcKey, secrets.AADSourceEndpoint); derr == nil {
+		srcKey = string(dec)
+	}
 	drows, err := pool.Query(ctx, `
 		SELECT d.id::text, d.public_key, d.name, d.destination_type, d.status, d.target_config,
 		       rd.execution_order, rd.is_enabled
@@ -1015,6 +1248,7 @@ func fetchRoute(ctx context.Context, pool *pgxpool.Pool, env, ref string) (map[s
 		if err := drows.Scan(&did, &dpub, &dname, &dtype, &dstatus, &target, &order, &enabled); err != nil {
 			continue
 		}
+		target, _ = secrets.DecryptJSONB(target, secrets.AADDestTarget)
 		dests = append(dests, map[string]any{
 			"id": did, "public_key": dpub, "name": dname, "destination_type": dtype,
 			"status": dstatus, "target_summary": targetSummary(dtype, target),

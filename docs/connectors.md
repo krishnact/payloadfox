@@ -1,8 +1,12 @@
 # Destination connectors
 
 Each destination has a `destination_type` and a `target_config` JSON object.
-Credentials inside `target_config` (tokens, DSNs, passwords) are stored with
-the destination and never returned by the API after creation.
+Credentials inside `target_config`, `auth_config` and `headers` (tokens, DSNs,
+passwords, webhook URLs, service-account keys) are encrypted at rest with
+AES-256-GCM (master key from `PF_ENCRYPTION_KEY` / `PF_ENCRYPTION_KEY_FILE`).
+API responses mask saved secret fields as `••••••••`; sending the placeholder
+or leaving a field blank on PATCH keeps the stored secret. Source auth/
+signature secrets and organization SMTP passwords use the same encryption.
 
 Templates: string values that support `{{...}}` templating are noted below.
 Available variables include `{{event_type}}`, `{{event_id}}`, and top-level

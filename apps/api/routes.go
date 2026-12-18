@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/stacklab-cs/payloadfox/internal/routing"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 )
 
 // testRoute evaluates one route against caller-supplied sample data.
@@ -42,6 +43,9 @@ func testRoute(pool *pgxpool.Pool) http.HandlerFunc {
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "route not found"})
 			return
+		}
+		if dec, derr := secrets.Decrypt(srcKey, secrets.AADSourceEndpoint); derr == nil {
+			srcKey = string(dec)
 		}
 		var rawConds []map[string]any
 		if len(condRaw) > 0 {

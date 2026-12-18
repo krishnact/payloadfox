@@ -98,6 +98,7 @@ services:
       DOKU_MERCHANT_CODE: ${DOKU_MERCHANT_CODE:-}
       DOKU_SECRET_KEY: ${DOKU_SECRET_KEY:-}
       PF_METRICS_TOKEN: ${PF_METRICS_TOKEN:-}
+      PF_ENCRYPTION_KEY_FILE: /pfdata/encryption.key
     volumes:
       - pf-data:/pfdata
     ports:
@@ -118,6 +119,7 @@ services:
       REDIS_ADDR: redis:6379
       TUNNEL_ADDR: 0.0.0.0:8443
       TUNNEL_CA_DIR: /pfdata/tunnel-ca
+      PF_ENCRYPTION_KEY_FILE: /pfdata/encryption.key
     volumes:
       - pf-data:/pfdata
     ports:

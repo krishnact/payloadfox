@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 )
 
 // Edition selects the product edition. "oss" (default) runs the gateway with
@@ -48,6 +50,11 @@ type Config struct {
 	// Empty means the endpoint answers 404: operational metrics are never
 	// exposed unless the operator opts in.
 	MetricsToken string
+	// EncryptionKey is the 32-byte AES-256-GCM master key used to encrypt
+	// reusable credentials at rest (destinations/sources/SMTP). Loaded from
+	// PF_ENCRYPTION_KEY (base64/hex) or PF_ENCRYPTION_KEY_FILE (auto-created
+	// with 0600 when missing, default ./var/encryption.key).
+	EncryptionKey []byte
 	// AllowedOrigins lists the exact dashboard origins permitted to send
 	// credentialed (cookie) cross-origin requests. Never wildcarded: the
 	// session cookie is a bearer credential, so reflecting an arbitrary
@@ -106,6 +113,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	encKey, err := loadEncryptionKey()
+	if err != nil {
+		return Config{}, fmt.Errorf("encryption key: %w", err)
+	}
 	edition := strings.ToLower(getenv("EDITION", EditionOSS))
 	if edition != EditionOSS && edition != EditionCloud {
 		return Config{}, fmt.Errorf("EDITION must be %q or %q, got %q", EditionOSS, EditionCloud, edition)
@@ -126,7 +137,19 @@ func Load() (Config, error) {
 		MetricsToken:        metricsToken,
 		CookieSecure:        getenv("COOKIE_SECURE", "false") == "true",
 		AllowedOrigins:      strings.Split(getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"), ","),
+		EncryptionKey:       encKey,
 	}, nil
+}
+
+func loadEncryptionKey() ([]byte, error) {
+	if raw := strings.TrimSpace(os.Getenv("PF_ENCRYPTION_KEY")); raw != "" {
+		return secrets.ParseKey(raw)
+	}
+	path := strings.TrimSpace(os.Getenv("PF_ENCRYPTION_KEY_FILE"))
+	if path == "" {
+		path = "./var/encryption.key"
+	}
+	return secrets.LoadOrCreateKeyFile(path)
 }
 
 // IsCloud reports whether plan/billing enforcement is active.

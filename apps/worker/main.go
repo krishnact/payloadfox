@@ -11,6 +11,7 @@ import (
 
 	"github.com/stacklab-cs/payloadfox/internal/config"
 	"github.com/stacklab-cs/payloadfox/internal/db"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 	"github.com/stacklab-cs/payloadfox/internal/tunnel"
 )
 
@@ -18,6 +19,9 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config: %v", err)
+	}
+	if err := secrets.SetKey(cfg.EncryptionKey); err != nil {
+		log.Fatalf("encryption key: %v", err)
 	}
 	ctx := context.Background()
 	pool, err := db.NewPool(ctx, cfg.DatabaseURL)

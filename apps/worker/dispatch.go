@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 
 	"github.com/stacklab-cs/payloadfox/internal/delivery"
 )
@@ -52,6 +53,9 @@ func dispatchBatch(ctx context.Context, pool *pgxpool.Pool, rdb *redis.Client) e
 		if err := rows.Scan(&it.outbox, &it.event, &it.typ, &it.env, &it.src, &it.etype, &it.subject, &it.raw, &it.srcKey, &it.srcEndpoint); err != nil {
 			rows.Close()
 			return err
+		}
+		if dec, derr := secrets.Decrypt(it.srcEndpoint, secrets.AADSourceEndpoint); derr == nil {
+			it.srcEndpoint = string(dec)
 		}
 		items = append(items, it)
 	}

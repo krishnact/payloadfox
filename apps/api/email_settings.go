@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/stacklab-cs/payloadfox/internal/mailer"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 	"github.com/stacklab-cs/payloadfox/internal/tenant"
 )
 
@@ -22,6 +23,11 @@ func loadSMTPConfig(r *http.Request, pool *pgxpool.Pool) (mailer.Config, string,
 	`, orgID(r)).Scan(&raw, &orgName)
 	if err != nil {
 		return mailer.Config{}, "", err
+	}
+	if len(raw) > 0 {
+		if dec, derr := secrets.DecryptJSONB(raw, secrets.AADOrgSMTP); derr == nil {
+			raw = dec
+		}
 	}
 	var m map[string]any
 	if len(raw) > 0 {
@@ -99,9 +105,14 @@ func putEmailSettings(pool *pgxpool.Pool) http.HandlerFunc {
 			"host": cfg.Host, "port": cfg.Port, "encryption": cfg.Encryption,
 			"from": cfg.From, "username": cfg.Username, "password": cfg.Password,
 		})
+		enc, eerr := secrets.EncryptJSONB(raw, secrets.AADOrgSMTP)
+		if eerr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encryption failed"})
+			return
+		}
 		if _, err := pool.Exec(r.Context(), `
 			UPDATE organizations SET smtp_config = $2::jsonb, updated_at = now() WHERE id = $1::uuid
-		`, orgID(r), string(raw)); err != nil {
+		`, orgID(r), enc); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not save settings"})
 			return
 		}

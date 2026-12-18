@@ -65,6 +65,13 @@ thing on your own hardware.
   `ghcr.io/stacklab-cs/payloadfox-agent`. The core image already bundles
   `/tunnel-agent` as an entrypoint. The Tunnel agents page generates copyable
   `docker run` commands with the right server URL and registration token.
+- **Credential protection** — destination credentials (`target_config`,
+  `auth_config`, `headers`), source auth/signature secrets, and SMTP passwords
+  are encrypted at rest with AES-256-GCM (`PF_ENCRYPTION_KEY` or auto-created
+  `PF_ENCRYPTION_KEY_FILE`; legacy plaintext rows are encrypted on startup).
+  API responses mask saved secrets; source endpoint keys are encrypted with a
+  SHA-256 blind index for URL lookup. Sessions, API keys, invites, and tunnel
+  registration tokens are stored only as SHA-256 hashes.
 - **No phone-home, no telemetry** — a self-hosted instance talks only to
   what you configure.
 
@@ -134,7 +141,10 @@ e.g. to meter internal teams.
    `docker-compose.yml`; Swarm stack uses `_FILE` secrets). Stripe price ids
    and Doku IDR prices live on `plans` rows.
 4. Optional: `PF_METRICS_TOKEN` enables the Prometheus `GET /metrics` endpoint.
-5. Run behind a TLS reverse proxy that forwards `X-Forwarded-Proto`/`-Host`
+5. Back up the encryption master key (`pf-data:/pfdata/encryption.key` in
+   compose, `/pfca/encryption.key` in Swarm, or your KMS/Vault secret); without
+   it stored credentials cannot be decrypted.
+6. Run behind a TLS reverse proxy that forwards `X-Forwarded-Proto`/`-Host`
    (used for billing webhook return URLs). The Swarm stack expects an external
    managed Postgres (`database_url` secret) and manual migrations.
 

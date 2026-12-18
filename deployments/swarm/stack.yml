@@ -43,6 +43,7 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?set dashboard origins}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       TUNNEL_CA_DIR: /pfca/tunnel-ca
+      PF_ENCRYPTION_KEY_FILE: /pfca/encryption.key
       TUNNEL_PUBLIC_ADDR: ${TUNNEL_PUBLIC_ADDR:?set host:port agents dial}
       STRIPE_WEBHOOK_SECRET_FILE: /run/secrets/stripe_webhook_secret
       STRIPE_SECRET_KEY_FILE: /run/secrets/stripe_secret_key
@@ -70,6 +71,7 @@ services:
       REDIS_ADDR: redis:6379
       TUNNEL_ADDR: 0.0.0.0:8443
       TUNNEL_CA_DIR: /pfca/tunnel-ca
+      PF_ENCRYPTION_KEY_FILE: /pfca/encryption.key
     secrets:
       - database_url
     volumes: [pf-tunnel-ca:/pfca]

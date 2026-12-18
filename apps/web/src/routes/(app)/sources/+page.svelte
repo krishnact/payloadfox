@@ -349,7 +349,7 @@
 						<code class="endpoint">{ingestUrl}</code>
 						<CopyButton text={ingestUrl} label="Copy URL" small />
 					</div>
-					<p class="hint">Send the provider's callback to this URL. PayloadFox accepts <strong>any HTTP method</strong> by default; restrict below when a source should only answer specific verbs.</p>
+					<p class="hint">Send the provider's callback to this URL. PayloadFox accepts <strong>any HTTP method</strong> by default; restrict below when a source should only answer specific verbs. Saved auth/signature secrets are encrypted at rest and masked — leave a masked field unchanged to keep it.</p>
 				</div>
 
 				<div class="section">

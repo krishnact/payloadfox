@@ -17,6 +17,7 @@ import (
 	"github.com/stacklab-cs/payloadfox/internal/db"
 	"github.com/stacklab-cs/payloadfox/internal/ingestion"
 	"github.com/stacklab-cs/payloadfox/internal/metering"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 	"github.com/stacklab-cs/payloadfox/internal/source"
 	"github.com/stacklab-cs/payloadfox/internal/tenant"
 
@@ -48,6 +49,13 @@ func main() {
 	}
 	defer pool.Close()
 
+	if err := secrets.SetKey(cfg.EncryptionKey); err != nil {
+		log.Fatalf("encryption key: %v", err)
+	}
+	if err := migrateSecretsAtRest(ctx, pool); err != nil {
+		log.Printf("secret migration warning: %v", err)
+	}
+
 	// newServer installs cfg as appCfg and wires every route; integration
 	// tests build the identical handler tree through it (see server.go).
 	handler := newServer(cfg, pool)
@@ -73,10 +81,20 @@ func ingestHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			FROM sources s
 			JOIN environments e ON e.id = s.environment_id
 			JOIN projects p ON p.id = e.project_id
-			WHERE s.endpoint_key = $1 AND s.status = 'enabled'
-		`, key).Scan(&srcID, &envID, &orgID, &sigRaw, &authRaw, &allowedRaw)
+			WHERE s.endpoint_key_hash = $1 AND s.status = 'enabled'
+		`, secrets.KeyHash(key)).Scan(&srcID, &envID, &orgID, &sigRaw, &authRaw, &allowedRaw)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown source"})
+			return
+		}
+		if sigRaw, err = secrets.DecryptJSONB(sigRaw, secrets.AADSourceSignature); err != nil {
+			log.Printf("source %s signature decrypt: %v", key, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "source configuration unavailable"})
+			return
+		}
+		if authRaw, err = secrets.DecryptJSONB(authRaw, secrets.AADSourceAuth); err != nil {
+			log.Printf("source %s auth decrypt: %v", key, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "source configuration unavailable"})
 			return
 		}
 		var allowed []string
@@ -277,6 +295,11 @@ func listSources(pool *pgxpool.Pool) http.HandlerFunc {
 			if s.Allowed == nil {
 				s.Allowed = []string{}
 			}
+			if dec, derr := secrets.Decrypt(s.EndpointKey, secrets.AADSourceEndpoint); derr == nil {
+				s.EndpointKey = string(dec)
+			}
+			authRaw, _ = secrets.DecryptJSONB(authRaw, secrets.AADSourceAuth)
+			sigRaw, _ = secrets.DecryptJSONB(sigRaw, secrets.AADSourceSignature)
 			var m map[string]any
 			_ = json.Unmarshal(authRaw, &m)
 			if t, _ := m["type"].(string); t != "" {
@@ -286,6 +309,7 @@ func listSources(pool *pgxpool.Pool) http.HandlerFunc {
 			} else {
 				s.AuthType = "none"
 			}
+			m = nil
 			_ = json.Unmarshal(sigRaw, &m)
 			if t, _ := m["type"].(string); t != "" {
 				s.SignatureType = t

@@ -15,6 +15,7 @@ import (
 	"github.com/stacklab-cs/payloadfox/internal/auth"
 	"github.com/stacklab-cs/payloadfox/internal/config"
 	"github.com/stacklab-cs/payloadfox/internal/metrics"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 )
 
 // newServer wires all routes against cfg + pool and returns the handler that
@@ -23,6 +24,9 @@ import (
 // editions this way, so appCfg MUST be set here, not only in main().
 func newServer(cfg config.Config, pool *pgxpool.Pool) http.Handler {
 	appCfg = cfg
+	if err := secrets.SetKey(cfg.EncryptionKey); err != nil {
+		panic("encryption key: " + err.Error())
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

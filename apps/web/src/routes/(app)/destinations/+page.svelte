@@ -179,7 +179,10 @@
 	}
 	function updateHeaderKey(oldKey, newKey) {
 		const next = {};
-		for (const [k, v] of Object.entries(editHeaders)) next[k === oldKey ? newKey : k] = v;
+		for (const [k, v] of Object.entries(editHeaders)) {
+			const val = k === oldKey && v === '••••••••' ? '' : v;
+			next[k === oldKey ? newKey : k] = val;
+		}
 		editHeaders = next;
 	}
 	function updateHeaderVal(key, val) {
@@ -380,6 +383,7 @@
 					</div>
 				</div>
 				<p class="hint">Public key: <code class="code-chip">{detail.public_key}</code> <CopyButton text={detail.public_key} label="Copy key" small /></p>
+				<p class="hint">Saved credentials are encrypted at rest and shown as ••••••••. Leave a masked field unchanged to keep the stored secret.</p>
 
 				<div class="section">
 					<h3>{CONNECTORS[editType]?.label ?? editType} connection</h3>

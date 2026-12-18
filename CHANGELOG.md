@@ -8,6 +8,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Credential encryption at rest: AES-256-GCM envelope encryption
+  (`internal/secrets`) for destination `target_config`/`auth_config`/`headers`,
+  source `auth_config`/`signature_config`/`endpoint_key` (blind-index hash
+  lookup), and organization SMTP config; startup backfill migration encrypts
+  legacy plaintext rows (migration `000015`). API responses mask saved secrets
+  and PATCH preserves unchanged masked fields.
+
 - Workflow live test trace: per-node input/output/status/detail from the dry-run
   API (`trace`, `active_edges`), animated node/edge flow on the canvas, node
   data peeks, Config/Data inspector tabs with copyable JSON, and a clickable

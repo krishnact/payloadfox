@@ -13,6 +13,7 @@ import (
 
 	"github.com/stacklab-cs/payloadfox/internal/connector"
 	"github.com/stacklab-cs/payloadfox/internal/metering"
+	"github.com/stacklab-cs/payloadfox/internal/secrets"
 	"github.com/stacklab-cs/payloadfox/internal/transformation"
 )
 
@@ -98,6 +99,15 @@ func Execute(ctx context.Context, pool *pgxpool.Pool, d *dueDelivery) error {
 	`, d.id).Scan(&raw, &d.destType, &d.eventType, &targetRaw, &headersRaw, &authRaw, &retryRaw, &timeoutMs, &transformRaw, &override)
 	if err != nil {
 		return fmt.Errorf("load: %w", err)
+	}
+	if targetRaw, err = secrets.DecryptJSONB(targetRaw, secrets.AADDestTarget); err != nil {
+		return settle(ctx, pool, d, connector.ParsePolicy(nil), 0, 0, "permanent", "credential decrypt failed", "")
+	}
+	if headersRaw, err = secrets.DecryptJSONB(headersRaw, secrets.AADDestHeaders); err != nil {
+		return settle(ctx, pool, d, connector.ParsePolicy(nil), 0, 0, "permanent", "credential decrypt failed", "")
+	}
+	if authRaw, err = secrets.DecryptJSONB(authRaw, secrets.AADDestAuth); err != nil {
+		return settle(ctx, pool, d, connector.ParsePolicy(nil), 0, 0, "permanent", "credential decrypt failed", "")
 	}
 	var target, headers, authCfg, retryCfg map[string]any
 	_ = json.Unmarshal(targetRaw, &target)
