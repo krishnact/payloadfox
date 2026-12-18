@@ -8,8 +8,6 @@ export default {
 	nav: {
 		login: 'Log in',
 		get_started: 'Get started',
-		pricing: 'Pricing',
-		docs: 'Docs',
 		language: 'Language'
 	},
 	footer: {

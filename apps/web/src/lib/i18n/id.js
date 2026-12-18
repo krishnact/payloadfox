@@ -8,8 +8,6 @@ export default {
 	nav: {
 		login: 'Masuk',
 		get_started: 'Mulai sekarang',
-		pricing: 'Harga',
-		docs: 'Dokumentasi',
 		language: 'Bahasa'
 	},
 	footer: {

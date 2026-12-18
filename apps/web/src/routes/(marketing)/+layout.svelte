@@ -33,12 +33,6 @@
 					>
 				{/each}
 			</span>
-			<a class="nav-link nav-wide" href="/pricing" class:active={$page.url.pathname === '/pricing'}
-				>{t('nav.pricing')}</a
-			>
-			<a class="nav-link nav-wide" href="/docs" class:active={$page.url.pathname.startsWith('/docs')}
-				>{t('nav.docs')}</a
-			>
 			{#if $page.url.pathname !== '/login'}<a class="nav-link" href="/login">{t('nav.login')}</a>{/if}
 			{#if $page.url.pathname !== '/signup'}<a class="btn primary small" href="/signup">{t('nav.get_started')}</a>{/if}
 		</nav>
@@ -46,10 +40,6 @@
 	{@render children()}
 	<footer class="margin-foot">
 		<span>{t('footer.tagline')}</span>
-		<span class="foot-links">
-			<a href="/pricing">{t('nav.pricing')}</a>
-			<a href="/docs">{t('nav.docs')}</a>
-		</span>
 		<span class="type">© {new Date().getFullYear()} · EXCHANGE 7742</span>
 	</footer>
 </div>

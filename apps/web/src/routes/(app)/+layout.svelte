@@ -34,7 +34,6 @@
 		if (p === '/events') return 'Sheet 06 · Events & deliveries';
 		if (p === '/tunnels') return 'Sheet 07 · Tunnel agents';
 		if (p === '/api-keys') return 'Sheet 08 · API keys';
-		if (p === '/billing') return 'Sheet 09 · Billing & usage';
 		if (p === '/settings') return 'Sheet 10 · Settings';
 		return 'PayloadFox';
 	})();
@@ -62,7 +61,6 @@
 			section: 'Account',
 			items: [
 				{ href: '/api-keys', label: 'API keys', icon: 'key' },
-				{ href: '/billing', label: 'Billing & usage', icon: 'billing' },
 				{ href: '/settings', label: 'Settings', icon: 'settings' }
 			]
 		}
