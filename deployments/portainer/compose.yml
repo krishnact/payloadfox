@@ -14,6 +14,18 @@
 #   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, DOKU_MERCHANT_CODE, DOKU_SECRET_KEY
 
 services:
+  volume-init:
+    image: alpine:3.22
+    user: root
+    # The pf-ca named volume is created root-owned; api/worker run as uid
+    # 10001 (from the image) and must be able to write the encryption key
+    # and the tunnel CA into it.
+    command: ["sh", "-c", "mkdir -p /pfca/tunnel-ca && chown -R 10001:10001 /pfca && chmod 0700 /pfca"]
+    volumes:
+      - pf-ca:/pfca
+    networks: [proxy-net]
+    restart: "no"
+
   migrate:
     image: postgres:17-alpine
     entrypoint: ["sh", "/migrate.sh"]
@@ -51,6 +63,8 @@ services:
       - pf-ca:/pfca
     networks: [proxy-net]
     depends_on:
+      volume-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
     labels:
@@ -81,6 +95,8 @@ services:
       - pf-ca:/pfca
     networks: [proxy-net]
     depends_on:
+      volume-init:
+        condition: service_completed_successfully
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
