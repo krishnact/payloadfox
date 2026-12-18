@@ -494,10 +494,11 @@ func newDokuClient(w http.ResponseWriter) (*billing.DokuClient, bool) {
 	return billing.NewDokuClient(appCfg.DokuMerchantCode, appCfg.DokuSecretKey), true
 }
 
-// newInvoiceID returns a Stripe/Doku-safe invoice reference: "pf" + 32 hex
-// chars (<=50, alphanumeric) from a crypto-random source.
+// newInvoiceID returns a DOKU-safe invoice reference: "pf" + 26 hex chars
+// (28 total — alphanumeric and under DOKU's 30-char credit-card limit) from a
+// crypto-random source.
 func newInvoiceID() (string, error) {
-	var b [16]byte
+	var b [13]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
@@ -549,9 +550,10 @@ func dokuCheckout(pool *pgxpool.Pool) http.HandlerFunc {
 			InvoiceID:   invoice,
 			AmountIDR:   *priceIDR,
 			Description: fmt.Sprintf("PayloadFox %s plan (monthly)", planName),
-			Email:       email,
-			Name:        name,
-			ReturnURL:   returnURL,
+			Email:           email,
+			Name:            name,
+			ReturnURL:       returnURL,
+			NotificationURL: returnURL,
 		})
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "doku payment intent failed"})
@@ -600,12 +602,7 @@ func dokuWebhook(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unreadable body"})
 			return
 		}
-		sig := r.Header.Get("Signature")
-		if sig == "" {
-			sig = r.Header.Get("signature")
-		}
-		ts := r.Header.Get("Timestamp")
-		if err := billing.VerifyDokuSignature(raw, r.URL.Path, ts, sig, appCfg.DokuSecretKey, time.Now(), 5*time.Minute); err != nil {
+		if err := billing.VerifyDokuSignature(raw, r.URL.Path, r.Header, appCfg.DokuSecretKey, time.Now(), 5*time.Minute); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad signature: " + err.Error()})
 			return
 		}

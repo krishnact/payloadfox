@@ -1,174 +1,282 @@
 package billing
 
-// Doku (https://doku.com) is the Indonesian payment provider: card/VA/qris
-// via a hosted redirect page, priced in whole rupiah. This file speaks the
-// Hosted-Payment "Payment API" v1 shape:
+// Doku (https://doku.com) is the Indonesian payment provider: cards, virtual
+// accounts, QRIS, e-wallets and convenience stores via DOKU Checkout, its
+// hosted payment page, priced in whole rupiah.
 //
-//	PUT {base}/payment/v1/payment-api/{invoiceId}   JSON body, Basic auth
-//	                                                 merchant_code:secret_key
-//	→ {"id": …, "url": "https://pay.doku.com/…", "status": "pending"}
+// Hosted Checkout API (non-SNAP, Jokul v1):
 //
-// and its payment-status notification webhook. Doku ships several products
-// and the exact endpoints/fields differ per contract; this implements the
-// documented Payment API variant and stays honest about it — no half-
-// implemented redirect signing, no guessed endpoints.
+//	POST {base}/checkout/v1/payment   JSON body, signed headers
+//	  Client-Id: <client id>
+//	  Request-Id: <uuid v4>
+//	  Request-Timestamp: <ISO8601 UTC, e.g. 2020-08-11T08:45:42Z>
+//	  Signature: HMACSHA256=<base64(HMAC-SHA256(secretKey, components))>
+//	components (joined with "\n", no trailing newline):
+//	  Client-Id:<id>
+//	  Request-Id:<id>
+//	  Request-Timestamp:<ts>
+//	  Request-Target:<path, e.g. /checkout/v1/payment>
+//	  Digest:<base64(sha256(rawBody))>          (present for POST)
+//	→ {"message":["SUCCESS"], "response":{"order":{"session_id":…},
+//	                                       "payment":{"url":…, "token_id":…}}}
+//
+// The same component recipe verifies the HTTP Notification DOKU POSTs to the
+// merchant's notification URL: Request-Target is the path of that URL, the
+// headers carry Client-Id / Request-Id / Request-Timestamp / Signature, and
+// the body is the notification JSON (order.invoice_number, transaction.status).
+//
+// Base URL is https://api.doku.com (production) or https://api-sandbox.doku.com
+// (sandbox, used by tests against a local stub).
 
 import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 )
 
-// DokuClient is a minimal Doku Payment API client. BaseURL is configurable
-// so tests run against a local stub; production hits https://pay.doku.com/pgb.
+const (
+	// DokuProductionBase is DOKU Checkout's production origin.
+	DokuProductionBase = "https://api.doku.com"
+	// DokuSandboxBase is DOKU Checkout's sandbox origin.
+	DokuSandboxBase = "https://api-sandbox.doku.com"
+)
+
+// DokuClient is a minimal DOKU Checkout API client. BaseURL is configurable so
+// tests run against a local stub; production hits DokuProductionBase.
 type DokuClient struct {
-	BaseURL      string
-	MerchantCode string // Basic-auth user
-	SecretKey    string // Basic-auth password AND webhook HMAC key
-	HTTP         *http.Client
+	BaseURL   string
+	ClientID  string // "Client-Id" header (e.g. BRN-0218-…)
+	SecretKey string // HMAC-SHA256 key for request + notification signatures
+	HTTP      *http.Client
+	Now       func() time.Time
 }
 
-func NewDokuClient(merchantCode, secretKey string) *DokuClient {
-	return &DokuClient{BaseURL: "https://pay.doku.com/pgb", MerchantCode: merchantCode, SecretKey: secretKey, HTTP: &http.Client{Timeout: 15 * time.Second}}
+// NewDokuClient builds a production DOKU Checkout client.
+func NewDokuClient(clientID, secretKey string) *DokuClient {
+	return &DokuClient{
+		BaseURL:   DokuProductionBase,
+		ClientID:  clientID,
+		SecretKey: secretKey,
+		HTTP:      &http.Client{Timeout: 20 * time.Second},
+		Now:       time.Now,
+	}
 }
 
 func (d *DokuClient) base() string {
 	if d.BaseURL != "" {
 		return strings.TrimSuffix(d.BaseURL, "/")
 	}
-	return "https://pay.doku.com/pgb"
+	return DokuProductionBase
 }
 
 func (d *DokuClient) http() *http.Client {
 	if d.HTTP != nil {
 		return d.HTTP
 	}
-	return &http.Client{Timeout: 15 * time.Second}
+	return &http.Client{Timeout: 20 * time.Second}
+}
+
+func (d *DokuClient) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
 }
 
 // DokuPaymentParams describes one IDR charge for a subscription plan.
 type DokuPaymentParams struct {
-	InvoiceID   string // ours (≤50 chars alnum); the webhook match key
-	AmountIDR   int64  // whole rupiah, not cents
-	Description string // what the payer sees on the hosted page
-	Email       string
-	Name        string
-	ReturnURL   string // where the browser lands after paying
+	InvoiceID       string // ours; alphanumeric ≤30 chars (credit-card channel limit); webhook match key
+	AmountIDR       int64  // whole rupiah, not cents
+	Description     string // shown to the payer (kept for line-item style messages)
+	Email           string
+	Name            string
+	ReturnURL       string // browser lands here after paying ("Back to Merchant")
+	NotificationURL string // optional per-request override of the notification URL
 }
 
-// CreatePayment creates a payment intent and returns Doku's payment id plus
-// the hosted payment page URL to redirect the buyer to.
-func (d *DokuClient) CreatePayment(ctx context.Context, p DokuPaymentParams) (paymentID, paymentURL string, err error) {
-	body := map[string]any{
-		"amount":    map[string]any{"value": p.AmountIDR, "currency": "IDR"},
-		"billing":   map[string]any{"customerName": p.Name, "email": p.Email},
-		"product":   map[string]any{"id": p.InvoiceID, "name": p.Description, "description": p.Description},
-		"returnUrl": p.ReturnURL,
+// DokuDigest returns base64(sha256(raw)) — the "Digest" signature component.
+func DokuDigest(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// dokuComponents builds the newline-joined string that is HMAC-signed.
+func dokuComponents(clientID, requestID, timestamp, target string, raw []byte) string {
+	parts := []string{
+		"Client-Id:" + clientID,
+		"Request-Id:" + requestID,
+		"Request-Timestamp:" + timestamp,
+		"Request-Target:" + target,
 	}
-	out, err := d.call(ctx, http.MethodPut, "/payment/v1/payment-api/"+p.InvoiceID, body)
+	if raw != nil { // Digest applies to requests that carry a body (POST)
+		parts = append(parts, "Digest:"+DokuDigest(raw))
+	}
+	return strings.Join(parts, "\n")
+}
+
+// dokuSign computes the Signature header value ("HMACSHA256=" + base64 MAC).
+func dokuSign(secret, clientID, requestID, timestamp, target string, raw []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(dokuComponents(clientID, requestID, timestamp, target, raw)))
+	return "HMACSHA256=" + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// dokuRequestID returns a random RFC-4122 v4 UUID for Request-Id.
+func dokuRequestID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%s-%s-%s-%s-%s",
+		hex.EncodeToString(b[0:4]), hex.EncodeToString(b[4:6]), hex.EncodeToString(b[6:8]),
+		hex.EncodeToString(b[8:10]), hex.EncodeToString(b[10:16]))
+}
+
+// dokuErrorMessage extracts a human message from a DOKU error response:
+// {"error_messages":[…]}, {"message":["…"]} or {"message":"…"}.
+func dokuErrorMessage(out map[string]any, raw []byte) string {
+	for _, key := range []string{"error_messages", "message"} {
+		if arr, ok := out[key].([]any); ok && len(arr) > 0 {
+			var parts []string
+			for _, v := range arr {
+				if s, ok := v.(string); ok && s != "" && s != "SUCCESS" {
+					parts = append(parts, s)
+				}
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, "; ")
+			}
+		}
+		if s, ok := out[key].(string); ok && s != "" {
+			return s
+		}
+	}
+	if s := strings.TrimSpace(string(raw)); s != "" {
+		if len(s) > 300 {
+			s = s[:300]
+		}
+		return s
+	}
+	return "doku request failed"
+}
+
+// CreatePayment creates a DOKU Checkout payment and returns DOKU's session id
+// plus the hosted payment page URL to redirect the buyer to.
+func (d *DokuClient) CreatePayment(ctx context.Context, p DokuPaymentParams) (paymentID, paymentURL string, err error) {
+	order := map[string]any{
+		"amount":         p.AmountIDR,
+		"invoice_number": p.InvoiceID,
+		"auto_redirect":  true,
+	}
+	if p.ReturnURL != "" {
+		order["callback_url"] = p.ReturnURL
+	}
+	body := map[string]any{
+		"order":   order,
+		"payment": map[string]any{"payment_due_date": 60},
+	}
+	if p.Name != "" || p.Email != "" {
+		cust := map[string]any{}
+		if p.Name != "" {
+			cust["name"] = p.Name
+		}
+		if p.Email != "" {
+			cust["email"] = p.Email
+		}
+		body["customer"] = cust
+	}
+	if p.NotificationURL != "" {
+		body["additional_info"] = map[string]any{"override_notification_url": p.NotificationURL}
+	}
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return "", "", err
 	}
-	u := str(out, "url")
-	if u == "" {
-		return "", "", &Error{Status: 200, Message: "doku payment response missing url"}
-	}
-	return str(out, "id"), u, nil
-}
 
-// call issues one JSON request with Basic auth and decodes the response.
-// Doku errors arrive as {"errors":[{"code","detail"}]} or {"message":…}.
-func (d *DokuClient) call(ctx context.Context, method, path string, body any) (map[string]any, error) {
-	var rd io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, d.base()+path, rd)
+	const path = "/checkout/v1/payment"
+	requestID := dokuRequestID()
+	ts := d.now().UTC().Format("2006-01-02T15:04:05Z")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.base()+path, bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
-	req.SetBasicAuth(d.MerchantCode, d.SecretKey)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Client-Id", d.ClientID)
+	req.Header.Set("Request-Id", requestID)
+	req.Header.Set("Request-Timestamp", ts)
+	req.Header.Set("Signature", dokuSign(d.SecretKey, d.ClientID, requestID, ts, path, raw))
+
 	resp, err := d.http().Do(req)
 	if err != nil {
-		return nil, &Error{Status: 0, Message: err.Error(), Retryable: true}
+		return "", "", &Error{Status: 0, Message: err.Error(), Retryable: true}
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
-	if out == nil {
-		out = map[string]any{}
-	}
+	_ = json.Unmarshal(rawResp, &out)
 	if resp.StatusCode >= 400 {
-		msg := ""
-		if errs, ok := out["errors"].([]any); ok && len(errs) > 0 {
-			if first, ok := errs[0].(map[string]any); ok {
-				msg = str(first, "detail")
-				if msg == "" {
-					msg = str(first, "code")
-				}
-			}
+		return "", "", &Error{
+			Status:    resp.StatusCode,
+			Message:   dokuErrorMessage(out, rawResp),
+			Retryable: resp.StatusCode == 429 || resp.StatusCode >= 500,
 		}
-		if msg == "" {
-			msg = str(out, "message")
-		}
-		if msg == "" {
-			msg = strings.TrimSpace(string(raw))
-		}
-		return nil, &Error{Status: resp.StatusCode, Message: msg, Retryable: resp.StatusCode == 429 || resp.StatusCode >= 500}
 	}
-	return out, nil
+	respObj, _ := out["response"].(map[string]any)
+	payObj, _ := respObj["payment"].(map[string]any)
+	orderObj, _ := respObj["order"].(map[string]any)
+	u, _ := payObj["url"].(string)
+	if u == "" {
+		return "", "", &Error{Status: resp.StatusCode, Message: "doku response missing payment url"}
+	}
+	paymentID, _ = orderObj["session_id"].(string)
+	if paymentID == "" {
+		paymentID, _ = payObj["token_id"].(string)
+	}
+	if paymentID == "" {
+		paymentID = requestID
+	}
+	return paymentID, u, nil
 }
 
-// VerifyDokuSignature authenticates a Doku payment-status webhook delivery.
-// Doku signs notifications with its published HMAC scheme ("v50 style",
-// docs.doku.com — Signature Verification):
-//
-//	stringToSign = "<url-path>;<timestamp>;<raw-json-body>"
-//	Signature    = hex( HMAC-SHA256(secret_key, stringToSign ) )
-//	headers      Signature-Type: SHA256
-//	             Signature-Format: TEXT
-//	             Timestamp: <unix time>
-//	             Signature: <hex>
-//
-// The Timestamp header may arrive in seconds or milliseconds; both are
-// accepted and bounded by tolerance to limit replay. Like Stripe's webhook,
-// the route URL itself is public — this signature (not the URL) is the
-// authentication. Note: Doku products differ slightly (some omit the path
-// from stringToSign); this implements the documented Payment API variant.
-func VerifyDokuSignature(raw []byte, path, timestamp, signature, secret string, now time.Time, tolerance time.Duration) error {
-	if signature == "" || secret == "" {
-		return fmt.Errorf("billing: missing signature or secret")
+// VerifyDokuSignature authenticates a DOKU Checkout HTTP notification (or API
+// response): raw is the exact body bytes, target is the URL path of the
+// notification endpoint (e.g. /v1/billing/doku/webhook), and headers carry
+// Client-Id, Request-Id, Request-Timestamp and Signature ("HMACSHA256=…").
+// The timestamp (ISO8601 UTC) is bounded by tolerance to limit replay.
+func VerifyDokuSignature(raw []byte, target string, headers http.Header, secret string, now time.Time, tolerance time.Duration) error {
+	if secret == "" {
+		return fmt.Errorf("billing: missing secret")
 	}
-	ts, err := strconv.ParseInt(strings.TrimSpace(timestamp), 10, 64)
+	sig := strings.TrimSpace(headers.Get("Signature"))
+	if sig == "" {
+		return fmt.Errorf("billing: missing signature")
+	}
+	clientID := headers.Get("Client-Id")
+	requestID := headers.Get("Request-Id")
+	ts := headers.Get("Request-Timestamp")
+	if requestID == "" || ts == "" {
+		return fmt.Errorf("billing: missing signature headers")
+	}
+	t, err := time.Parse(time.RFC3339, ts)
 	if err != nil {
 		return fmt.Errorf("billing: bad timestamp")
 	}
-	if ts >= 1e11 { // millisecond clock → normalize to seconds
-		ts /= 1000
-	}
-	if dt := now.Unix() - ts; dt > int64(tolerance.Seconds()) || dt < -60 {
+	if dt := now.Sub(t); dt > tolerance || dt < -tolerance {
 		return fmt.Errorf("billing: timestamp outside tolerance")
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	fmt.Fprintf(mac, "%s;%s;%s", path, timestamp, raw)
-	want := hex.EncodeToString(mac.Sum(nil))
-	if !hmac.Equal([]byte(strings.TrimSpace(signature)), []byte(want)) {
+	want := dokuSign(secret, clientID, requestID, ts, target, raw)
+	if !hmac.Equal([]byte(sig), []byte(want)) {
 		return fmt.Errorf("billing: signature mismatch")
 	}
 	return nil
@@ -176,29 +284,39 @@ func VerifyDokuSignature(raw []byte, path, timestamp, signature, secret string, 
 
 // DokuPayment normalizes a payment notification: our invoice id (match key
 // for billing_subscriptions.external_invoice_id) and a lowercased status —
-// Doku uses success | pending | failed | expired (contract variants add
-// unpaid/cancelled; callers treat anything but success as not-paid).
+// DOKU Checkout sends transaction.status SUCCESS | FAILED | … (some channels
+// add PENDING / REFUNDED / VOIDED; callers treat anything but success as
+// not-paid).
 type DokuPayment struct {
 	InvoiceID string
 	Status    string
 }
 
 // ParseDokuNotification extracts the invoice id and status from a verified
-// notification body. Field names vary by product: the merchant invoice is
-// `merchant_bill_id` (canonical), with `invoice_id`/`id` fallbacks; status
-// may sit at top level or under `transaction`.
+// DOKU Checkout notification. Canonical shape:
+//
+//	{"order":{"invoice_number":"pf…"},"transaction":{"status":"SUCCESS"}}
+//
+// Older/flat variants (merchant_bill_id / invoice_id / id and top-level
+// status) are accepted as fallbacks. Parsing is deliberately non-strict:
+// DOKU adds fields over time.
 func ParseDokuNotification(raw []byte) (DokuPayment, error) {
 	var obj map[string]any
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return DokuPayment{}, fmt.Errorf("billing: invalid doku notification: %w", err)
 	}
 	var p DokuPayment
-	p.InvoiceID = firstStr(obj, "merchant_bill_id", "invoice_id", "id")
-	p.Status = strings.ToLower(firstStr(obj, "status"))
+	if order, ok := obj["order"].(map[string]any); ok {
+		p.InvoiceID = firstStr(order, "invoice_number")
+	}
+	if p.InvoiceID == "" {
+		p.InvoiceID = firstStr(obj, "merchant_bill_id", "invoice_id", "id")
+	}
+	if tx, ok := obj["transaction"].(map[string]any); ok {
+		p.Status = strings.ToLower(firstStr(tx, "status"))
+	}
 	if p.Status == "" {
-		if tx, ok := obj["transaction"].(map[string]any); ok {
-			p.Status = strings.ToLower(firstStr(tx, "status"))
-		}
+		p.Status = strings.ToLower(firstStr(obj, "status"))
 	}
 	if p.InvoiceID == "" {
 		return DokuPayment{}, fmt.Errorf("billing: doku notification missing invoice id")
