@@ -16,9 +16,11 @@ thing on your own hardware.
 - **Durable ingestion** — every event is persisted (outbox pattern) before
   `202 Accepted`; idempotency via `Idempotency-Key` or `(source,
   external_event_id)`, duplicates return the original `event_id`.
-- **15 destination connectors** — HTTP, tunnel, Redis Streams, Slack, NATS,
+- **17 destination connectors** — HTTP, tunnel, Redis Streams, Slack, NATS,
   Kafka, Postgres, MySQL, MongoDB, RabbitMQ, MQTT, Email (SMTP), Discord,
-  S3/MinIO — configuration reference in [docs/connectors.md](docs/connectors.md).
+  S3/MinIO, Amazon SQS, Google Pub/Sub — configuration reference in
+  [docs/connectors.md](docs/connectors.md), per-connector recipes in
+  [docs/recipes/](docs/recipes/).
   Unknown types fail permanently, destinations fail independently.
 - **At-least-once delivery** — exponential backoff + jitter retries,
   configurable max attempts/duration, dead-letter queue, and manual replay
@@ -126,7 +128,8 @@ sources ─HTTP─▶ api ─▶ events+outbox (Postgres) ─▶ worker ─▶ R
 - `packages/sdk-{go,node,php,python}` — client SDKs
 - `migrations/` — ordered SQL migrations (up/down, no ORM magic)
 - `deployments/` — Dockerfiles, docker-compose, Swarm stack, retention SQL
-- `docs/` — TDD (technical design), OpenAPI spec
+- `docs/` — TDD (technical design), OpenAPI spec, connector config
+  (`connectors.md`) and recipes (`recipes/`)
 
 ## Notes & guarantees
 

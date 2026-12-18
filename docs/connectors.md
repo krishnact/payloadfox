@@ -11,7 +11,7 @@ body exposes `{{order_id}}` and `{{status}}`), rendered per delivery.
 
 | Type | `target_config` | Semantics |
 |---|---|---|
-| `http` (default) | `url` (required), optional `auth: {type: "bearer", token}` | POST JSON; custom headers from the destination; no redirects (blocked by policy); honors `Retry-After`; SSRF guard: private IPs require a tunnel. |
+| `http` (default) | `url` (required); optional Bearer via `auth_config`: `{type: "bearer", token}` | POST JSON; custom headers from the destination; no redirects (blocked by policy); honors `Retry-After`; SSRF guard: private IPs require a tunnel. |
 | `tunnel` | `service` — tunnel agent service alias | Sends through a registered agent's mTLS stream to a private HTTP service. Same status semantics as `http`. |
 | `redis` | `addr`, `stream`, optional `username`, `password`, `db`, `maxlen` | `XADD` into a Redis Stream; `maxlen` applies `MAXLEN ~`. |
 | `slack` | `webhook_url` | Incoming-webhook POST; event JSON in the payload. |
@@ -36,6 +36,13 @@ deliveries are reaped back to retry after 5 minutes.
 All connectors funnel HTTP-level results through a shared classifier:
 `2xx` succeeds; `408`, `429`, `5xx` and network errors retry (honoring
 `Retry-After` when present); other `4xx` fail permanently to the DLQ.
+
+## Recipes
+
+Copy-paste setup, payload shaping and retry tuning per connector — with the
+footguns verified in code — live in [docs/recipes/](recipes/):
+[http](recipes/http.md) · [kafka](recipes/kafka.md) · [nats](recipes/nats.md) ·
+[rabbitmq](recipes/rabbitmq.md) · [slack](recipes/slack.md).
 
 ## Adding a connector
 
