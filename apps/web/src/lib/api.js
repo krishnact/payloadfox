@@ -30,7 +30,9 @@ export async function api(path, { method = 'GET', body, env = true } = {}) {
 		data = { error: text.slice(0, 200) };
 	}
 	if (!r.ok) {
-		throw new Error(data?.error || `http ${r.status}`);
+		const err = new Error(data?.error || `http ${r.status}`);
+		err.status = r.status;
+		throw err;
 	}
 	return data;
 }
@@ -48,7 +50,11 @@ export const auth = {
 export const orgs = {
 	listProjects: () => api('/v1/projects'),
 	createProject: (name) => api('/v1/projects', { method: 'POST', body: { name } }),
-	listEnvironments: () => api('/v1/environments'),
+	// Environment listing spans all environments in the active org, so it must
+	// NOT carry the X-PayloadFox-Environment header: a stale id from
+	// localStorage (deleted env, switched org) would 403 and boot would wrongly
+	// treat the valid session as logged out.
+	listEnvironments: () => api('/v1/environments', { env: false }),
 	createEnvironment: (name, projectId) =>
 		api('/v1/environments', { method: 'POST', body: { name, project_id: projectId } }),
 	listMembers: () => api('/v1/members'),
