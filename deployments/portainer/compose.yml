@@ -28,18 +28,25 @@ services:
 
   migrate:
     image: postgres:17-alpine
-    # Portainer's git deploy keeps only the compose file on disk, so the
-    # migrations are fetched from the repo tarball at run time instead of a
-    # host bind-mount. Ledger table makes re-runs a no-op.
+    # .gitattributes export-ignore strips migrations/ and deployments/ from
+    # GitHub tarballs and Portainer keeps no clone on disk, so fetch the files
+    # through the GitHub tree API + raw.githubusercontent.com. The ledger
+    # table makes re-runs a no-op.
     entrypoint:
       - "sh"
       - "-c"
       - |
         set -eu
-        wget -qO- https://codeload.github.com/stacklab-cs/payloadfox/tar.gz/refs/heads/main \
-          | tar xz -C /tmp --strip-components=1
-        mv /tmp/migrations /migrations
-        sh /tmp/deployments/portainer/migrate.sh
+        RAW=https://raw.githubusercontent.com/stacklab-cs/payloadfox/main
+        mkdir -p /migrations
+        wget -qO /tmp/tree.json "https://api.github.com/repos/stacklab-cs/payloadfox/git/trees/main?recursive=1"
+        grep -o '"path": *"migrations/[^"]*\.up\.sql"' /tmp/tree.json | sed 's/.*"path": *"\(.*\)"/\1/' > /tmp/files
+        test -s /tmp/files
+        while IFS= read -r f; do
+          wget -qO "/migrations/$(basename "$f")" "$RAW/$f"
+        done < /tmp/files
+        wget -qO /tmp/migrate.sh "$RAW/deployments/portainer/migrate.sh"
+        sh /tmp/migrate.sh
     environment:
       PGHOST: postgres
       PGPORT: "5432"
@@ -138,7 +145,7 @@ services:
       - api
     labels:
       traefik.enable: "true"
-      traefik.http.routers.pfweb.rule: Host(`payloadfox.com`) || Host(`www.payloadfox.com`) || Host(`app.payloadfox.com`)
+      traefik.http.routers.pfweb.rule: Host(`payloadfox.com`) || Host(`www.payloadfox.com`)
       traefik.http.routers.pfweb.entrypoints: websecure
       traefik.http.routers.pfweb.tls: "true"
       traefik.http.services.pfweb.loadbalancer.server.port: "3000"
