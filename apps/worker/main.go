@@ -36,7 +36,9 @@ func main() {
 	}
 	reg := tunnel.NewRegistry(pool)
 	tunnel.Default = reg
-	gw, err := tunnel.NewGateway(pool, ca, reg)
+	// The gateway certificate must be valid for the host agents actually dial
+	// (TUNNEL_PUBLIC_ADDR), not only the dev SANs.
+	gw, err := tunnel.NewGateway(pool, ca, reg, cfg.TunnelPublicAddr, cfg.TunnelAddr)
 	if err != nil {
 		log.Fatalf("tunnel gateway: %v", err)
 	}

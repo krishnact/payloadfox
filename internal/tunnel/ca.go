@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -145,8 +146,10 @@ func (c *CA) SignAgent(agentID string, ttl time.Duration) (*IssuedCert, error) {
 	}, nil
 }
 
-// SignServer issues the gateway server certificate (dev SANs included).
-func (c *CA) SignServer(ttl time.Duration) (*tls.Certificate, error) {
+// SignServer issues the gateway server certificate. Besides the dev SANs it
+// must cover the public host agents dial (extraHosts, e.g. the host part of
+// TUNNEL_PUBLIC_ADDR) or production agents fail TLS verification.
+func (c *CA) SignServer(ttl time.Duration, extraHosts ...string) (*tls.Certificate, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, err
@@ -155,6 +158,25 @@ func (c *CA) SignServer(ttl time.Duration) (*tls.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
+	dnsNames := []string{"localhost", "tunnel", "tunnel.payloadfox.local"}
+	ips := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	seen := map[string]bool{"localhost": true, "tunnel": true, "tunnel.payloadfox.local": true}
+	for _, h := range extraHosts {
+		h = strings.TrimSpace(h)
+		if host, _, err := net.SplitHostPort(h); err == nil {
+			h = host
+		}
+		h = strings.Trim(h, "[]")
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		if ip := net.ParseIP(h); ip != nil {
+			ips = append(ips, ip)
+		} else {
+			dnsNames = append(dnsNames, h)
+		}
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: "payloadfox-tunnel-gateway"},
@@ -162,8 +184,8 @@ func (c *CA) SignServer(ttl time.Duration) (*tls.Certificate, error) {
 		NotAfter:     time.Now().Add(ttl),
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:     []string{"localhost", "tunnel", "tunnel.payloadfox.local"},
-		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+		DNSNames:     dnsNames,
+		IPAddresses:  ips,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, c.cert, &key.PublicKey, c.key)
 	if err != nil {

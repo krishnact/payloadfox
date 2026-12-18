@@ -177,9 +177,10 @@ type Gateway struct {
 	reg      *Registry
 }
 
-// NewGateway builds a gateway; call Listen to serve.
-func NewGateway(pool *pgxpool.Pool, ca *CA, reg *Registry) (*Gateway, error) {
-	srv, err := ca.SignServer(365 * 24 * time.Hour)
+// NewGateway builds a gateway; call Listen to serve. serverHosts are extra
+// SANs for the gateway certificate (the public host agents dial).
+func NewGateway(pool *pgxpool.Pool, ca *CA, reg *Registry, serverHosts ...string) (*Gateway, error) {
+	srv, err := ca.SignServer(365*24*time.Hour, serverHosts...)
 	if err != nil {
 		return nil, err
 	}
