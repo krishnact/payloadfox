@@ -138,7 +138,7 @@ services:
       - api
     labels:
       traefik.enable: "true"
-      traefik.http.routers.pfweb.rule: Host(`app.payloadfox.com`)
+      traefik.http.routers.pfweb.rule: Host(`payloadfox.com`) || Host(`www.payloadfox.com`) || Host(`app.payloadfox.com`)
       traefik.http.routers.pfweb.entrypoints: websecure
       traefik.http.routers.pfweb.tls: "true"
       traefik.http.services.pfweb.loadbalancer.server.port: "3000"
