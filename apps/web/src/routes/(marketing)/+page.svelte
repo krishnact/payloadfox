@@ -37,6 +37,18 @@
 
 <svelte:head>
 	<title>{t('meta.title')}</title>
+	<meta
+		name="description"
+		content="PayloadFox takes one webhook in and routes it to every destination that should see it — HTTP, Slack, Kafka, your database, or a service behind no public port at all. Durable, retried, and replayable."
+	/>
+	<meta property="og:title" content={t('meta.title')} />
+	<meta
+		property="og:description"
+		content="Durable, idempotent event ingestion with fan-out to 16 destination types — including private networks, via the outbound-only tunnel agent."
+	/>
+	<meta property="og:type" content="website" />
+	<meta property="og:url" content="https://payloadfox.com/" />
+	<link rel="canonical" href="https://payloadfox.com/" />
 </svelte:head>
 
 <section class="hero">

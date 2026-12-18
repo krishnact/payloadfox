@@ -26,6 +26,11 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{t('signup.title')} — PayloadFox</title>
+	<meta name="description" content={t('signup.lead')} />
+</svelte:head>
+
 <section class="auth">
 	<div class="auth-card panel">
 		<span class="head-note card-note">{t('signup.kicker')}</span>

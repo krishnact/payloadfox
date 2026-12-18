@@ -26,6 +26,11 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{t('login.title')} — PayloadFox</title>
+	<meta name="robots" content="noindex" />
+</svelte:head>
+
 <section class="auth">
 	<div class="auth-card panel">
 		<span class="head-note card-note">{t('login.kicker')}</span>
