@@ -135,6 +135,9 @@ sources ─HTTP─▶ api ─▶ events+outbox (Postgres) ─▶ worker ─▶ R
   `GET /v1/deliveries/{id}/attempts`; replay via
   `POST /v1/deliveries/{id}/replay` and `POST /v1/deliveries/replay`
   (terminal states only: `dead_letter`, `succeeded`).
+- Monitoring: set `PF_METRICS_TOKEN` to expose a Prometheus scrape endpoint
+  at `GET /metrics` (deliveries by status, events ingested, outbox depth);
+  without the token the endpoint answers 404 and nothing is exposed.
 - Retention windows are env-driven (`EVENTS_DAYS`, `ATTEMPTS_DAYS`,
   `OUTBOX_DAYS`, `AUDIT_DAYS`); live deliveries and unpublished outbox
   rows are never deleted.

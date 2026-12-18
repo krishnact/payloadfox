@@ -14,6 +14,7 @@ import (
 
 	"github.com/stacklab-cs/payloadfox/internal/auth"
 	"github.com/stacklab-cs/payloadfox/internal/config"
+	"github.com/stacklab-cs/payloadfox/internal/metrics"
 )
 
 // newServer wires all routes against cfg + pool and returns the handler that
@@ -27,6 +28,7 @@ func newServer(cfg config.Config, pool *pgxpool.Pool) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "edition": appCfg.Edition})
 	})
+	mux.HandleFunc("GET /metrics", metricsHandler(cfg.MetricsToken, metrics.New(pool)))
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()

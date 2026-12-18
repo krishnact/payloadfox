@@ -44,6 +44,10 @@ type Config struct {
 	// CookieSecure sets the Secure flag on the dashboard session cookie.
 	// Disabled by default for local HTTP development.
 	CookieSecure bool
+	// MetricsToken protects GET /metrics (PF_METRICS_TOKEN, _FILE supported).
+	// Empty means the endpoint answers 404: operational metrics are never
+	// exposed unless the operator opts in.
+	MetricsToken string
 	// AllowedOrigins lists the exact dashboard origins permitted to send
 	// credentialed (cookie) cross-origin requests. Never wildcarded: the
 	// session cookie is a bearer credential, so reflecting an arbitrary
@@ -98,6 +102,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	metricsToken, err := secret("PF_METRICS_TOKEN")
+	if err != nil {
+		return Config{}, err
+	}
 	edition := strings.ToLower(getenv("EDITION", EditionOSS))
 	if edition != EditionOSS && edition != EditionCloud {
 		return Config{}, fmt.Errorf("EDITION must be %q or %q, got %q", EditionOSS, EditionCloud, edition)
@@ -115,6 +123,7 @@ func Load() (Config, error) {
 		StripeSecretKey:     stripeKey,
 		DokuMerchantCode:    getenv("DOKU_MERCHANT_CODE", ""),
 		DokuSecretKey:       dokuKey,
+		MetricsToken:        metricsToken,
 		CookieSecure:        getenv("COOKIE_SECURE", "false") == "true",
 		AllowedOrigins:      strings.Split(getenv("ALLOWED_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173"), ","),
 	}, nil
