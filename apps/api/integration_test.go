@@ -406,7 +406,7 @@ func TestIntegrationSessionAndSourceLifecycle(t *testing.T) {
 	resp, m = e.call("GET", "/v1/sources", nil, nil)
 	e.wantStatus(resp, "GET", "/v1/sources", http.StatusOK, m)
 	sources := jsonList(m, "data")
-	if len(sources) != 1 || str(sources[0].(map[string]any), "ID") != srcID {
+	if len(sources) != 1 || str(sources[0].(map[string]any), "id") != srcID {
 		t.Fatalf("sources = %v, want just %s", sources, srcID)
 	}
 }

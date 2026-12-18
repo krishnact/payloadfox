@@ -547,9 +547,9 @@ func dokuCheckout(pool *pgxpool.Pool) http.HandlerFunc {
 		email, name := payerIdentity(r.Context(), pool, tenant.UserID(r.Context()))
 		returnURL := publicBase(r) + "/v1/billing/doku/webhook"
 		paymentID, payURL, err := c.CreatePayment(r.Context(), billing.DokuPaymentParams{
-			InvoiceID:   invoice,
-			AmountIDR:   *priceIDR,
-			Description: fmt.Sprintf("PayloadFox %s plan (monthly)", planName),
+			InvoiceID:       invoice,
+			AmountIDR:       *priceIDR,
+			Description:     fmt.Sprintf("PayloadFox %s plan (monthly)", planName),
 			Email:           email,
 			Name:            name,
 			ReturnURL:       returnURL,
