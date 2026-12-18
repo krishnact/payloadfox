@@ -2,12 +2,15 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/api.js';
+	import { makeT } from '$lib/i18n/index.js';
+
+	let { data } = $props();
+	let t = $derived(makeT(data.locale));
 
 	let email = '';
 	let password = '';
 	let error = '';
 	let busy = false;
-
 	async function submit() {
 		error = '';
 		busy = true;
@@ -25,17 +28,16 @@
 
 <section class="auth">
 	<div class="auth-card panel">
-		<div class="kicker">Signal clear</div>
-		<h1>Log in</h1>
-		<p class="lead">Route events into the board.</p>
-
+		<div class="kicker">{t('login.kicker')}</div>
+		<h1>{t('login.title')}</h1>
+		<p class="lead">{t('login.lead')}</p>
 		<form on:submit|preventDefault={submit}>
 			<div class="field">
-				<label for="email">Email</label>
+				<label for="email">{t('login.email')}</label>
 				<input id="email" type="email" bind:value={email} required autocomplete="email" />
 			</div>
 			<div class="field">
-				<label for="password">Password</label>
+				<label for="password">{t('login.password')}</label>
 				<input
 					id="password"
 					type="password"
@@ -45,10 +47,9 @@
 				/>
 			</div>
 			{#if error}<p class="status-bad">{error}</p>{/if}
-			<button type="submit" disabled={busy} style="width: 100%">{busy ? 'Signing in…' : 'Log in'}</button>
+			<button type="submit" disabled={busy} style="width: 100%">{busy ? t('login.busy') : t('login.submit')}</button>
 		</form>
-
-		<p class="switch">No account yet? <a href="/signup">Start a new board →</a></p>
+		<p class="switch">{t('login.switch')} <a href="/signup">{t('login.switch_link')}</a></p>
 	</div>
 </section>
 

@@ -1,6 +1,10 @@
 <script>
 	import { goto } from '$app/navigation';
 	import { auth } from '$lib/api.js';
+	import { makeT } from '$lib/i18n/index.js';
+
+	let { data } = $props();
+	let t = $derived(makeT(data.locale));
 
 	let name = '';
 	let email = '';
@@ -8,7 +12,6 @@
 	let orgName = '';
 	let error = '';
 	let busy = false;
-
 	async function submit() {
 		error = '';
 		busy = true;
@@ -25,30 +28,28 @@
 
 <section class="auth">
 	<div class="auth-card panel">
-		<div class="kicker">New board</div>
-		<h1>Create your account</h1>
+		<div class="kicker">{t('signup.kicker')}</div>
+		<h1>{t('signup.title')}</h1>
 		<p class="lead">
-			One signup sets up your organization, a default project, and a production environment —
-			ready to take your first event.
+			{t('signup.lead')}
 		</p>
-
 		<form on:submit|preventDefault={submit}>
 			<div class="row">
 				<div class="field">
-					<label for="name">Your name</label>
+					<label for="name">{t('signup.name')}</label>
 					<input id="name" type="text" bind:value={name} required autocomplete="name" />
 				</div>
 				<div class="field">
-					<label for="org">Organization name</label>
+					<label for="org">{t('signup.org')}</label>
 					<input id="org" type="text" bind:value={orgName} required placeholder="Acme Inc" />
 				</div>
 			</div>
 			<div class="field">
-				<label for="email">Work email</label>
+				<label for="email">{t('signup.email')}</label>
 				<input id="email" type="email" bind:value={email} required autocomplete="email" />
 			</div>
 			<div class="field">
-				<label for="password">Password</label>
+				<label for="password">{t('signup.password')}</label>
 				<input
 					id="password"
 					type="password"
@@ -57,15 +58,14 @@
 					minlength="8"
 					autocomplete="new-password"
 				/>
-				<div class="hint">At least 8 characters.</div>
+				<div class="hint">{t('signup.password_hint')}</div>
 			</div>
 			{#if error}<p class="status-bad">{error}</p>{/if}
 			<button type="submit" disabled={busy} style="width: 100%"
-				>{busy ? 'Creating…' : 'Create account'}</button
+				>{busy ? t('signup.busy') : t('signup.submit')}</button
 			>
 		</form>
-
-		<p class="switch">Already have a board? <a href="/login">Log in →</a></p>
+		<p class="switch">{t('signup.switch')} <a href="/login">{t('signup.switch_link')}</a></p>
 	</div>
 </section>
 

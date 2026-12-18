@@ -2,13 +2,16 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { auth } from '$lib/api.js';
+	import { makeT } from '$lib/i18n/index.js';
+
+	let { data } = $props();
+	let t = $derived(makeT(data.locale));
 
 	let token = $page.url.searchParams.get('token') || '';
 	let name = '';
 	let password = '';
 	let error = '';
 	let busy = false;
-
 	async function submit() {
 		error = '';
 		busy = true;
@@ -25,25 +28,24 @@
 
 <section class="auth">
 	<div class="auth-card panel">
-		<div class="kicker">Join a board</div>
-		<h1>Accept your invite</h1>
-		<p class="lead">If you don't have an account yet, set a name and password now — otherwise just confirm.</p>
-
+		<div class="kicker">{t('accept_invite.kicker')}</div>
+		<h1>{t('accept_invite.title')}</h1>
+		<p class="lead">{t('accept_invite.lead')}</p>
 		<form on:submit|preventDefault={submit}>
 			<div class="field">
-				<label for="token">Invite token</label>
+				<label for="token">{t('accept_invite.token')}</label>
 				<input id="token" type="text" class="mono" bind:value={token} required />
 			</div>
 			<div class="field">
-				<label for="name">Name (new account only)</label>
+				<label for="name">{t('accept_invite.name')}</label>
 				<input id="name" type="text" bind:value={name} autocomplete="name" />
 			</div>
 			<div class="field">
-				<label for="password">Password (new account only)</label>
+				<label for="password">{t('accept_invite.password')}</label>
 				<input id="password" type="password" bind:value={password} minlength="8" autocomplete="new-password" />
 			</div>
 			{#if error}<p class="status-bad">{error}</p>{/if}
-			<button type="submit" disabled={busy} style="width: 100%">{busy ? 'Joining…' : 'Join'}</button>
+			<button type="submit" disabled={busy} style="width: 100%">{busy ? t('accept_invite.busy') : t('accept_invite.submit')}</button>
 		</form>
 	</div>
 </section>

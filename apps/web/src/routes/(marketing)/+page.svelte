@@ -1,4 +1,9 @@
 <script>
+	import { makeT } from '$lib/i18n/index.js';
+
+	let { data } = $props();
+	let t = $derived(makeT(data.locale));
+
 	const connectors = [
 		'HTTP',
 		'Tunnel',
@@ -13,7 +18,9 @@
 		'MQTT',
 		'Discord',
 		'Email',
-		'S3 / MinIO'
+		'S3 / MinIO',
+		'Amazon SQS',
+		'Google Pub/Sub'
 	];
 
 	const lanes = [
@@ -25,33 +32,31 @@
 </script>
 
 <svelte:head>
-	<title>PayloadFox — connect everything, route anywhere</title>
+	<title>{t('meta.title')}</title>
 </svelte:head>
 
 <section class="hero">
 	<div class="hero-copy">
-		<div class="kicker">Universal event gateway</div>
-		<h1>Every event finds its track.</h1>
+		<div class="kicker">{t('hero.kicker')}</div>
+		<h1>{t('hero.title')}</h1>
 		<p class="lead hero-lead">
-			PayloadFox takes one webhook in, and routes it to every destination that should see it —
-			HTTP, Slack, Kafka, your own database, or a service sitting behind no public port at all.
-			Durable, retried, and replayable, down to the attempt.
+			{t('hero.lead')}
 		</p>
 		<div class="hero-ctas">
-			<a class="btn" href="/signup">Start a board</a>
-			<a class="btn ghost" href="#how">See how it routes</a>
+			<a class="btn" href="/signup">{t('hero.cta_primary')}</a>
+			<a class="btn ghost" href="#how">{t('hero.cta_secondary')}</a>
 		</div>
 		<p class="hero-fine mono">curl -X POST .../v1/sources/&lt;key&gt;/events → 202 accepted</p>
 	</div>
 
-	<div class="board panel" aria-label="live routing demonstration, synthetic data">
+	<div class="board panel" aria-label={t('hero.board_label')}>
 		<div class="board-head">
-			<span class="kicker">Signal board</span>
-			<span class="badge">synthetic traffic</span>
+			<span class="kicker">{t('hero.board_kicker')}</span>
+			<span class="badge">{t('hero.board_badge')}</span>
 		</div>
 		<div class="board-source">
 			<span class="mono">src_payments</span>
-			<span class="lamp green">event received</span>
+			<span class="lamp green">{t('hero.event_received')}</span>
 		</div>
 		<div class="board-lanes">
 			{#each lanes as lane}
@@ -59,7 +64,7 @@
 					<span class="lane-dest mono">{lane.dest}</span>
 					<span class="wire" />
 					<span class="lamp {lane.state}">
-						{lane.state === 'green' ? 'delivered' : lane.state === 'amber' ? 'retrying' : 'dead letter'}
+						{lane.state === 'green' ? t('hero.delivered') : lane.state === 'amber' ? t('hero.retrying') : t('hero.dead_letter')}
 					</span>
 				</div>
 			{/each}
@@ -68,32 +73,28 @@
 </section>
 
 <section class="how" id="how">
-	<div class="kicker">How it routes</div>
-	<h2>Three moves, every time.</h2>
+	<div class="kicker">{t('how.kicker')}</div>
+	<h2>{t('how.title')}</h2>
 	<div class="steps">
 		<div class="panel step">
 			<span class="step-n">01</span>
-			<h3>Ingest</h3>
+			<h3>{t('how.step1_title')}</h3>
 			<p>
-				A source posts raw JSON. PayloadFox verifies its signature, stores the untouched body in
-				one transaction with an outbox row, and answers <code>202</code> before anything downstream
-				runs.
+				{t('how.step1_body')}
 			</p>
 		</div>
 		<div class="panel step">
 			<span class="step-n">02</span>
-			<h3>Route</h3>
+			<h3>{t('how.step2_title')}</h3>
 			<p>
-				Routes match on type, subject, or payload — fan-out, conditional, or filtered — and resolve
-				every enabled destination independently. One broken destination never blocks another.
+				{t('how.step2_body')}
 			</p>
 		</div>
 		<div class="panel step">
 			<span class="step-n">03</span>
-			<h3>Deliver</h3>
+			<h3>{t('how.step3_title')}</h3>
 			<p>
-				Each delivery retries with backoff and jitter, lands in a dead letter queue on exhaustion,
-				and stays replayable — single, batched, or by time range — for as long as retention allows.
+				{t('how.step3_body')}
 			</p>
 		</div>
 	</div>
@@ -101,37 +102,34 @@
 
 <section class="tunnel">
 	<div class="tunnel-copy">
-		<div class="kicker">The private track</div>
-		<h2>Reach inside the network, without opening it up.</h2>
+		<div class="kicker">{t('tunnel.kicker')}</div>
+		<h2>{t('tunnel.title')}</h2>
 		<p class="lead">
-			Most gateways need your destination to be publicly reachable. PayloadFox's tunnel agent runs
-			inside your network, dials <em>out</em> over TLS, and holds a persistent mTLS stream — no
-			inbound port, ever. It can only reach the service aliases you explicitly registered; arbitrary
-			TCP is refused.
+			{t('tunnel.lead')}
 		</p>
 		<ul class="tunnel-facts">
-			<li>Outbound-only connection — nothing listens on your side.</li>
-			<li>Per-service allowlist, not network-wide access.</li>
-			<li>Certificates revoke instantly; a dropped agent reconnects on its own.</li>
+			<li>{t('tunnel.fact1')}</li>
+			<li>{t('tunnel.fact2')}</li>
+			<li>{t('tunnel.fact3')}</li>
 		</ul>
 	</div>
 	<div class="panel tunnel-diagram" aria-hidden="true">
-		<div class="td-row"><span class="badge">cloud router</span><span class="wire wire-in" /></div>
+		<div class="td-row"><span class="badge">{t('tunnel.cloud_router')}</span><span class="wire wire-in" /></div>
 		<div class="td-tunnel">
-			<span class="mono">outbound TLS · mTLS stream</span>
+			<span class="mono">{t('tunnel.stream_label')}</span>
 		</div>
-		<div class="td-row"><span class="wire wire-out" /><span class="badge">your network</span></div>
+		<div class="td-row"><span class="wire wire-out" /><span class="badge">{t('tunnel.your_network')}</span></div>
 		<div class="td-services">
 			<span class="lamp green">billing-internal</span>
 			<span class="lamp green">db-primary</span>
-			<span class="lamp grey">arbitrary tcp — refused</span>
+			<span class="lamp grey">{t('tunnel.refused')}</span>
 		</div>
 	</div>
 </section>
 
 <section class="connectors">
-	<div class="kicker">Destinations</div>
-	<h2>Fourteen ways out, one way in.</h2>
+	<div class="kicker">{t('connectors.kicker')}</div>
+	<h2>{t('connectors.title')}</h2>
 	<div class="chip-grid">
 		{#each connectors as c}
 			<span class="chip mono">{c}</span>
@@ -140,9 +138,9 @@
 </section>
 
 <section class="cta-final panel">
-	<h2>Your first event is one request away.</h2>
-	<p class="lead">No credit card. A production environment is waiting the moment you sign up.</p>
-	<a class="btn" href="/signup">Start a board →</a>
+	<h2>{t('final_cta.title')}</h2>
+	<p class="lead">{t('final_cta.lead')}</p>
+	<a class="btn" href="/signup">{t('final_cta.button')}</a>
 </section>
 
 <style>
