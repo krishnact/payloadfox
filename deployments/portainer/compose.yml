@@ -28,16 +28,24 @@ services:
 
   migrate:
     image: postgres:17-alpine
-    entrypoint: ["sh", "/migrate.sh"]
+    # Portainer's git deploy keeps only the compose file on disk, so the
+    # migrations are fetched from the repo tarball at run time instead of a
+    # host bind-mount. Ledger table makes re-runs a no-op.
+    entrypoint:
+      - "sh"
+      - "-c"
+      - |
+        set -eu
+        wget -qO- https://codeload.github.com/stacklab-cs/payloadfox/tar.gz/refs/heads/main \
+          | tar xz -C /tmp --strip-components=1
+        mv /tmp/migrations /migrations
+        sh /tmp/deployments/portainer/migrate.sh
     environment:
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: postgres
       PGPASSWORD: ${PF_DB_PASSWORD:?set shared postgres password}
       PF_DB_NAME: payloadfox
-    volumes:
-      - ../../migrations:/migrations:ro
-      - ./migrate.sh:/migrate.sh:ro
     networks: [proxy-net]
     restart: "no"
 
