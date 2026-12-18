@@ -5,8 +5,9 @@ Credentials inside `target_config` (tokens, DSNs, passwords) are stored with
 the destination and never returned by the API after creation.
 
 Templates: string values that support `{{...}}` templating are noted below.
-Available variables include `{{event_type}}`, `{{event_id}}`, and payload
-fields (e.g. `{{payload.order_id}}`), rendered per delivery.
+Available variables include `{{event_type}}`, `{{event_id}}`, and top-level
+string fields of the payload (e.g. an `{"order_id": "…","status":"paid"}`
+body exposes `{{order_id}}` and `{{status}}`), rendered per delivery.
 
 | Type | `target_config` | Semantics |
 |---|---|---|
@@ -25,6 +26,7 @@ fields (e.g. `{{payload.order_id}}`), rendered per delivery.
 | `email` | `host`, `port`, `encryption` (`tls`\|`starttls`\|`none`), `from`, `to`, optional `username`/`password`, `subject` (template) | SMTP send; payload JSON in the body. |
 | `s3` / `minio` | `endpoint` (optional for AWS), `bucket`, `access_key_id`, `secret_access_key`, `key` (template) | SigV4 `PUT Object`; object key templating. |
 | `sqs` | `queue_url`, `access_key_id`, `secret_access_key`, optional `region`, `endpoint` (LocalStack etc.), `message_group_id` / `message_deduplication_id` (templates, FIFO queues) | SigV4-signed `SendMessage` Query API POST; the delivery JSON is the message body; SQS throttling/internal codes retry, others dead-letter. |
+| `pubsub` | `project`, `topic` (template), `credentials_json` (service-account key) | REST `topics:publish`, message data base64; OAuth2 JWT-assertion auth (hand-rolled, no SDK); `PUBSUB_EMULATOR_HOST` switches to the plain-HTTP emulator. |
 
 Unknown types fail permanently (never retried). Stranded `inflight`
 deliveries are reaped back to retry after 5 minutes.
