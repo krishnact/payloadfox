@@ -24,6 +24,7 @@ fields (e.g. `{{payload.order_id}}`), rendered per delivery.
 | `mongo` | `uri`, `db`, `collection` | Upsert a document keyed by event id — replays stay idempotent. |
 | `email` | `host`, `port`, `encryption` (`tls`\|`starttls`\|`none`), `from`, `to`, optional `username`/`password`, `subject` (template) | SMTP send; payload JSON in the body. |
 | `s3` / `minio` | `endpoint` (optional for AWS), `bucket`, `access_key_id`, `secret_access_key`, `key` (template) | SigV4 `PUT Object`; object key templating. |
+| `sqs` | `queue_url`, `access_key_id`, `secret_access_key`, optional `region`, `endpoint` (LocalStack etc.), `message_group_id` / `message_deduplication_id` (templates, FIFO queues) | SigV4-signed `SendMessage` Query API POST; the delivery JSON is the message body; SQS throttling/internal codes retry, others dead-letter. |
 
 Unknown types fail permanently (never retried). Stranded `inflight`
 deliveries are reaped back to retry after 5 minutes.

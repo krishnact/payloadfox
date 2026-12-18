@@ -117,6 +117,7 @@
 			<option value="mongo">mongo</option>
 			<option value="s3">s3</option>
 			<option value="minio">minio</option>
+			<option value="sqs">sqs</option>
 			<option value="slack">slack</option>
 			<option value="discord">discord</option>
 			<option value="email">email</option>

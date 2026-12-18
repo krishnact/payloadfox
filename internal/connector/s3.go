@@ -3,9 +3,6 @@ package connector
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,37 +82,17 @@ func strOr(m map[string]any, k, def string) string {
 	return def
 }
 
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-func hmacSHA256(key, data []byte) []byte {
-	h := hmac.New(sha256.New, key)
-	h.Write(data)
-	return h.Sum(nil)
-}
-
-// signV4 builds SigV4 headers for a PUT Object. now is injected so tests are
-// deterministic; production passes time.Now().UTC().
+// signV4 builds SigV4 headers for a PUT Object via the shared signer
+// (aws_sigv4.go). now is injected so tests are deterministic; production
+// passes time.Now().UTC().
 func (c s3Conf) signV4(canonicalURI string, body []byte, now time.Time) (auth, amzDate string) {
-	payloadHash := sha256Hex(body)
-	amzDate = now.Format("20060102T150405Z")
-	dateStamp := now.Format("20060102")
 	host := strings.TrimPrefix(strings.TrimPrefix(c.endpoint, "https://"), "http://")
-	canonicalHeaders := "host:" + host + "\n" + "x-amz-content-sha256:" + payloadHash + "\n" + "x-amz-date:" + amzDate + "\n"
-	signedHeaders := "host;x-amz-content-sha256;x-amz-date"
-	canonicalRequest := "PUT\n" + canonicalURI + "\n\n" + canonicalHeaders + "\n" + signedHeaders + "\n" + payloadHash
-	scope := dateStamp + "/" + c.region + "/s3/aws4_request"
-	stringToSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + sha256Hex([]byte(canonicalRequest))
-	kDate := hmacSHA256([]byte("AWS4"+c.secretKey), []byte(dateStamp))
-	kRegion := hmacSHA256(kDate, []byte(c.region))
-	kService := hmacSHA256(kRegion, []byte("s3"))
-	kSigning := hmacSHA256(kService, []byte("aws4_request"))
-	signature := hex.EncodeToString(hmacSHA256(kSigning, []byte(stringToSign)))
-	auth = "AWS4-HMAC-SHA256 Credential=" + c.accessKey + "/" + scope +
-		", SignedHeaders=" + signedHeaders + ", Signature=" + signature
-	return auth, amzDate
+	headers := map[string]string{
+		"host":                 host,
+		"x-amz-content-sha256": sha256Hex(body),
+		"x-amz-date":           now.Format("20060102T150405Z"),
+	}
+	return signAWSV4("s3", c.region, c.accessKey, c.secretKey, "PUT", canonicalURI, "", headers, body, now)
 }
 
 // objectPath escapes the key segment-wise so '/' separators survive.
