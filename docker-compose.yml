@@ -117,6 +117,13 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/payloadfox?sslmode=disable
       REDIS_ADDR: redis:6379
+      # Batch sizes cap each claim. Delivery claims also respect free worker slots.
+      # Poll delays apply to idle queues and errors. Full batches drain immediately.
+      PF_DISPATCH_BATCH: "${PF_DISPATCH_BATCH:-100}"
+      PF_DISPATCH_POLL_MS: "${PF_DISPATCH_POLL_MS:-500}"
+      PF_DELIVERY_CONCURRENCY: "${PF_DELIVERY_CONCURRENCY:-8}"
+      PF_DELIVERY_BATCH: "${PF_DELIVERY_BATCH:-50}"
+      PF_DELIVERY_POLL_MS: "${PF_DELIVERY_POLL_MS:-500}"
       TUNNEL_ADDR: 0.0.0.0:8443
       TUNNEL_CA_DIR: /pfdata/tunnel-ca
       PF_ENCRYPTION_KEY_FILE: /pfdata/encryption.key
