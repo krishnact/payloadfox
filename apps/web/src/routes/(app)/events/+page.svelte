@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { obs } from '$lib/api.js';
 	import CopyButton from '$lib/components/CopyButton.svelte';
 
@@ -8,6 +8,15 @@
 	let msg = '';
 
 	let selectedEvent = null;
+	let generation = 0;
+	let refreshTimer;
+	let loading = false;
+	let loadFailed = false;
+
+	onDestroy(() => {
+		generation++;
+		clearTimeout(refreshTimer);
+	});
 	let eventDetail = null;
 	let deliveries = [];
 	let selectedDelivery = null;
@@ -51,16 +60,39 @@
 	}
 
 	async function openEvent(ev) {
+		clearTimeout(refreshTimer);
+		const request = ++generation;
+		error = '';
+		loading = true;
+		loadFailed = false;
 		selectedEvent = ev;
+		deliveries = [];
 		eventDetail = null;
 		selectedDelivery = null;
 		attempts = [];
-		const [body, det] = await Promise.all([
-			run(() => obs.eventDeliveries(ev.id)),
-			run(() => obs.getEvent(ev.id))
-		]);
-		deliveries = body?.data ?? [];
-		eventDetail = det ?? null;
+		await refreshEvent(ev, request);
+	}
+
+	async function refreshEvent(ev, request) {
+		try {
+			// Read routing state first. Once published, the delivery rows are committed.
+			const detail = await obs.getEvent(ev.id);
+			if (request !== generation) return;
+			eventDetail = detail;
+			if (detail.routing_pending) {
+				refreshTimer = setTimeout(() => refreshEvent(ev, request), 3000);
+				return;
+			}
+			loading = true;
+			const body = await obs.eventDeliveries(ev.id);
+			if (request === generation) deliveries = body.data ?? [];
+		} catch (e) {
+			if (request !== generation) return;
+			loadFailed = true;
+			error = e.message;
+		} finally {
+			if (request === generation) loading = false;
+		}
 	}
 
 	async function openDelivery(d) {
@@ -116,6 +148,12 @@
 		<strong>Deliveries</strong>
 		{#if !selectedEvent}
 			<p class="hint">Select an event to see where it was routed.</p>
+		{:else if loadFailed}
+			<p class="hint">Cannot load deliveries. Select the event to retry.</p>
+		{:else if loading}
+			<p class="hint">Checking deliveries…</p>
+		{:else if eventDetail?.routing_pending}
+			<p class="hint" role="status">Awaiting route evaluation. Checking every 3 seconds…</p>
 		{:else if deliveries.length}
 			<table>
 				<thead><tr><th>Destination</th><th>Status</th><th>Attempts</th><th></th></tr></thead>
@@ -136,7 +174,7 @@
 				</tbody>
 			</table>
 		{:else}
-			<p class="hint">No deliveries matched for this event.</p>
+			<p class="hint">{eventDetail?.routing_pending === false ? 'Routing complete. No deliveries were created.' : 'No deliveries recorded yet.'}</p>
 		{/if}
 
 		{#if selectedDelivery}
@@ -180,7 +218,7 @@
 			<dl class="kv-list" style="margin-bottom: 10px">
 				<dt>Received</dt><dd>{new Date(eventDetail.received_at).toLocaleString()}</dd>
 				<dt>Correlation</dt><dd class="mono">{eventDetail.correlation_id || '—'}</dd>
-				<dt>Status</dt><dd><span class="lamp {lamp(eventDetail.processing_status)}">{eventDetail.processing_status}</span></dd>
+				<dt>Status</dt><dd><span class="lamp {lamp(eventDetail.processing_status)}">{eventDetail.routing_pending ? 'Awaiting routing' : eventDetail.processing_status}</span></dd>
 			</dl>
 			<pre class="payload-json">{JSON.stringify(eventDetail.raw_payload ?? {}, null, 2)}</pre>
 			{#if eventDetail.normalized_payload && Object.keys(eventDetail.normalized_payload).length}
@@ -190,7 +228,7 @@
 				</details>
 			{/if}
 		{:else}
-			<p class="hint">Loading payload…</p>
+			<p class="hint">{loadFailed ? 'Payload unavailable.' : 'Loading payload…'}</p>
 		{/if}
 	</div>
 {/if}
