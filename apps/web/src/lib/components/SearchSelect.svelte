@@ -83,7 +83,7 @@
 		{id}
 		class="ss-trigger"
 		class:open
-		disabled
+		{disabled}
 		aria-haspopup="listbox"
 		aria-expanded={open}
 		on:click={() => (open ? close() : openList())}
