@@ -156,18 +156,22 @@ func getEvent(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("event_id")
 		var out map[string]any
+		var routingPending bool
 		var raw, norm []byte
 		var eid, src, typ, subj, corr, status string
 		var ts time.Time
 		err := pool.QueryRow(r.Context(), `
 			SELECT e.id::text, e.source_id::text, e.event_type, COALESCE(e.subject,''),
 			       COALESCE(e.correlation_id,''), e.received_at, e.processing_status,
-			       e.raw_payload, e.normalized_payload
+			       e.raw_payload, e.normalized_payload,
+			       EXISTS (SELECT 1 FROM outbox_events o
+			               WHERE o.published_at IS NULL AND o.aggregate_type = 'event'
+			                 AND o.aggregate_id = e.id)
 			FROM events e
 			JOIN environments env ON env.id = e.environment_id
 			JOIN projects p ON p.id = env.project_id
 			WHERE e.id = $1::uuid AND p.organization_id::text = $2
-		`, id, orgID(r)).Scan(&eid, &src, &typ, &subj, &corr, &ts, &status, &raw, &norm)
+		`, id, orgID(r)).Scan(&eid, &src, &typ, &subj, &corr, &ts, &status, &raw, &norm, &routingPending)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "event not found"})
 			return
@@ -175,6 +179,7 @@ func getEvent(pool *pgxpool.Pool) http.HandlerFunc {
 		out = map[string]any{
 			"id": eid, "source_id": src, "event_type": typ, "subject": subj,
 			"correlation_id": corr, "received_at": ts, "processing_status": status,
+			"routing_pending": routingPending,
 			"raw_payload": json.RawMessage(raw), "normalized_payload": json.RawMessage(norm),
 		}
 		writeJSON(w, http.StatusOK, out)
